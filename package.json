@@ -1,0 +1,6 @@
+{
+  "name": "gold-price-viewer",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}
