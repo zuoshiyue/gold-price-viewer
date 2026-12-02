@@ -1,0 +1,68 @@
+name: Update Data & Deploy
+
+on:
+  schedule:
+    # UTC 20 分每 2 小时（北京时间 00:20 / 02:20 / … / 22:20）
+    # 国内交易所与金店挂牌价一天只换一次；国际现货由浏览器直连腾讯行情实时补齐，
+    # 所以这里只需要保证国内价与品牌价隔几小时刷新一次。
+    - cron: '20 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fetch gold prices
+        run: node scripts/fetch-gold-prices.mjs
+      - name: Commit & push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          # 无条件提交：meta.generatedAt 每轮都会刷新，
+          # 否则周末与节假日价格不变时不提交，页面会误报「数据可能滞后」。
+          if git diff --cached --quiet; then
+            echo "no data change, skip commit"
+          else
+            git commit -m "chore(data): 更新金价快照 $(TZ=Asia/Shanghai date '+%F %H:%M')"
+            # 并发运行时远端可能已推进，rebase 后再推，避免 non-fast-forward
+            git pull --rebase origin main
+            git push
+          fi
+
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      # artifact 元数据存在秒级传播延迟：不缓冲时 deploy-pages 会偶发「找不到 artifact」
+      - name: Wait for artifact metadata
+        run: sleep 15
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,159 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  RANGES,
+  STALE_HOURS,
+  DATA_STALE_DAYS,
+  parseDateOnly,
+  selectRange,
+  sliceSeries,
+  buildSmoothPath,
+  formatPrice,
+  formatDelta,
+  deltaClass,
+  isStale,
+  isDataStale,
+  nearestByX,
+  formatStamp,
+} from './logic.js';
+
+test('区间常量含四档', () => {
+  assert.deepEqual(RANGES, { week: 7, month: 30, year: 365, year3: 1095 });
+  assert.equal(STALE_HOURS, 6);
+  assert.equal(DATA_STALE_DAYS, 10);
+});
+
+test('日期按北京时间零点解析，不因 UTC 前移一天', () => {
+  const d = parseDateOnly('2026-11-30');
+  assert.equal(d.getFullYear(), 2026);
+  assert.equal(d.getMonth(), 10);
+  assert.equal(d.getDate(), 30);
+});
+
+test('切片以数据锚点为基准，不是浏览器时钟', () => {
+  const dates = ['2026-11-01', '2026-11-20', '2026-11-28', '2026-11-30'];
+  const out = selectRange(dates, 'week', '2026-11-30');
+  assert.equal(out.rangeStartIdx, 2);
+  assert.equal(out.startIdx, 1);
+  assert.equal(out.endIdx, 3);
+});
+
+test('切片：快照落后时仍能切出内容，不渲染空图', () => {
+  const dates = ['2026-11-01', '2026-11-20', '2026-11-28', '2026-11-30'];
+  const out = selectRange(dates, 'week', '2026-12-05');
+  assert.ok(out.rangeStartIdx < dates.length);
+  assert.ok(sliceSeries(dates, [1, 2, 3, 4], out.startIdx, out.endIdx).length >= 1);
+});
+
+test('切片：未知区间回落���近一月', () => {
+  const dates = ['2026-11-01', '2026-11-30'];
+  const out = selectRange(dates, 'nope', '2026-11-30');
+  assert.equal(out.rangeStartIdx, 0);
+});
+
+test('切片：区间内没有数据时 rangeStartIdx 指向末尾', () => {
+  const dates = ['2020-01-01', '2020-02-01'];
+  const out = selectRange(dates, 'week', '2026-11-30');
+  assert.equal(out.rangeStartIdx, dates.length);
+  assert.equal(out.startIdx, dates.length - 1);
+});
+
+test('截取序列长度与索引区间一致', () => {
+  const dates = ['2026-11-01', '2026-11-20', '2026-11-28', '2026-11-30'];
+  const out = sliceSeries(dates, [1, 2, 3, 4], 1, 3);
+  assert.deepEqual(out, [['2026-11-20', 2], ['2026-11-28', 3], ['2026-11-30', 4]]);
+});
+
+test('平滑曲线不过冲：所有控制点 y 落在数据值域内', () => {
+  let seed = 42;
+  const rand = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  for (let round = 0; round < 20; round += 1) {
+    const points = [];
+    let value = 100;
+    for (let i = 0; i < 12; i += 1) {
+      value += (rand() - 0.4) * 40;
+      points.push([`2026-11-${String(i + 1).padStart(2, '0')}`, value]);
+    }
+    const values = points.map(([, v]) => v);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    // y 用恒等映射，这样路径里的 y 坐标就等于数据值，可直接比对值域
+    const d = buildSmoothPath(points, (date) => indexOf(date), (v) => v);
+    for (const y of pathYs(d)) {
+      assert.ok(y >= min - 0.01 && y <= max + 0.01, `曲线 y=${y} 越出值域 [${min}, ${max}]`);
+    }
+  }
+});
+
+/** 取出路径里所有控制点的 y 值（M: x y；C: x1 y1 x2 y2 x y）。 */
+function pathYs(d) {
+  const ys = [];
+  for (const token of d.match(/[MC][^MC]*/g) ?? []) {
+    const nums = token.slice(1).trim().split(/[,\s]+/).map(Number).filter((n) => !Number.isNaN(n));
+    for (let i = 1; i < nums.length; i += 2) ys.push(nums[i]);
+  }
+  return ys;
+}
+
+function indexOf(date) {
+  return Number(date.slice(-2)) - 1;
+}
+
+test('平滑曲线：两点返回一段线，空数组返回空串', () => {
+  const two = buildSmoothPath([['2026-11-01', 1], ['2026-11-02', 2]], () => 0, (v) => v);
+  assert.ok(two.startsWith('M'));
+  assert.ok(two.includes('C'));
+  assert.equal(buildSmoothPath([], () => 0, (v) => v), '');
+});
+
+test('价格格式化：两位小数，空值显示破折号', () => {
+  assert.equal(formatPrice(1103), '1103.00');
+  assert.equal(formatPrice(null), '—');
+  assert.equal(formatPrice(undefined), '—');
+  assert.equal(formatPrice(Number.NaN), '—');
+});
+
+test('涨跌格式化：带箭头，不单靠颜色表达', () => {
+  assert.equal(formatDelta(1.5), '↑1.50');
+  assert.equal(formatDelta(-1.5), '↓1.50');
+  assert.equal(formatDelta(0), '持平');
+  assert.equal(formatDelta(null), '—');
+});
+
+test('涨跌语义类名', () => {
+  assert.equal(deltaClass(1), 'up');
+  assert.equal(deltaClass(-1), 'down');
+  assert.equal(deltaClass(0), 'flat');
+  assert.equal(deltaClass(null), 'flat');
+});
+
+test('快照过期判定', () => {
+  const now = new Date('2026-11-30T15:20:00+08:00');
+  assert.equal(isStale('2026-11-30T13:20:00+08:00', now), false);
+  assert.equal(isStale('2026-11-30T08:00:00+08:00', now), true);
+  assert.equal(isStale(null, now), true);
+  assert.equal(isStale('不是时间', now), true);
+});
+
+test('数据本身陈旧的判定（覆盖春节长假）', () => {
+  const now = new Date('2026-11-30T15:20:00+08:00');
+  assert.equal(isDataStale('2026-11-29', now), false);
+  assert.equal(isDataStale('2026-11-20', now), false);
+  assert.equal(isDataStale('2026-11-19', now), true);
+  assert.equal(isDataStale('2026-11-15', now), true);
+});
+
+test('十字线取最近的数据点', () => {
+  const items = [{ x: 10 }, { x: 30 }, { x: 50 }];
+  assert.equal(nearestByX(items, 28).x, 30);
+  assert.equal(nearestByX([], 10), null);
+  assert.equal(nearestByX(null, 10), null);
+});
+
+test('抓取时间格式化', () => {
+  assert.match(formatStamp('2026-11-30T15:20:11+08:00'), /11-30\s+15:20/);
+});
