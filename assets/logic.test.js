@@ -26,9 +26,29 @@ test('区间常量含四档', () => {
 
 test('日期按北京时间零点解析，不因 UTC 前移一天', () => {
   const d = parseDateOnly('2026-11-30');
-  assert.equal(d.getFullYear(), 2026);
-  assert.equal(d.getMonth(), 10);
-  assert.equal(d.getDate(), 30);
+  // 用绝对时刻断言：北京时间 11-30 零点 = UTC 11-29 16:00。
+  // 断言不能用 getDate() 这类本地时间 getter —— 那是**测试自身**的时区依赖，
+  // 在 UTC 的 CI runner 上会读成 29 号（GitHub runner 就是 UTC）。
+  assert.equal(d.toISOString(), '2026-11-29T16:00:00.000Z');
+  // 换算回北京时间应该还是 11-30
+  assert.equal(new Date(d.getTime() + 8 * 3600000).toISOString().slice(0, 10), '2026-11-30');
+});
+
+test('日期解析与时区无关（换 TZ 结果不变）', () => {
+  const original = process.env.TZ;
+  const results = [];
+  for (const tz of ['UTC', 'America/New_York', 'Asia/Shanghai']) {
+    process.env.TZ = tz;
+    const d = parseDateOnly('2026-11-30');
+    results.push([d.getTime(), new Date(d.getTime() + 8 * 3600000).toISOString().slice(0, 10)]);
+  }
+  if (original === undefined) delete process.env.TZ;
+  else process.env.TZ = original;
+  assert.equal(results[0][0], results[1][0]);
+  assert.equal(results[0][0], results[2][0]);
+  assert.equal(results[0][1], '2026-11-30');
+  assert.equal(results[1][1], '2026-11-30');
+  assert.equal(results[2][1], '2026-11-30');
 });
 
 test('切片以数据锚点为基准，不是浏览器时钟', () => {
