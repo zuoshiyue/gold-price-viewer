@@ -1,7 +1,7 @@
 /**
  * 前端状态与渲染：读快照 → deriveView（纯函数）→ 渲染 DOM → 腾讯实时补齐。
  *
- * 纯函数（可在 node 里测）：deriveView / applyLiveUpdate / parseTencentText。
+ * 纯函数（可在 node 里测）：deriveView / applyLiveUpdate / parseTencentText / buildBrandChips。
  * DOM 部分只在浏览器里跑。
  */
 
@@ -11,21 +11,35 @@ import {
   formatPrice,
   formatDelta,
   deltaClass,
+  formatPercent,
+  summarizeSeries,
   isStale,
   isDataStale,
   nearestByX,
   formatStamp,
   beijingDate,
-} from './logic.js?v=20261130.2';
-import { renderChart, SERIES_COLORS, SERIES_DASH } from './chart.js?v=20261130.2';
-import { SERIES, SERIES_BY_ID, SUMMARY_CARD_IDS, DEFAULT_CHART_IDS, BASELINE_ID } from '../scripts/lib/series.mjs?v=20261130.2';
-import { pickBaseline } from '../scripts/lib/transform.mjs?v=20261130.2';
+} from './logic.js?v=20261204.1';
+import { renderChart, SERIES_COLORS, SERIES_DASH } from './chart.js?v=20261204.1';
+import { SERIES, SERIES_BY_ID, SUMMARY_CARD_IDS, BASELINE_ID } from '../scripts/lib/series.mjs?v=20261204.1';
+import { pickBaseline } from '../scripts/lib/transform.mjs?v=20261204.1';
+import {
+  defaultState,
+  selectTableRows,
+  parseHashState,
+  serializeHashState,
+} from './view-state.js?v=20261204.1';
 
 const SNAPSHOT_URL = './data/gold-prices.json';
 const TENCENT_URL = 'https://qt.gtimg.cn/q=hf_XAU,hf_GC';
 const TENCENT_TO_SERIES = { hf_XAU: 'intl.spot', hf_GC: 'intl.comex' };
 const TENCENT_EXPECTED = { hf_XAU: '伦敦金（现货黄金）', hf_GC: '纽约黄金' };
 const STORAGE_KEY = 'gold-price-viewer:color-scheme';
+
+/** 实时价自动刷新间隔（毫秒）——只在页面可见时计时。 */
+const LIVE_INTERVAL_MS = 60_000;
+
+/** 排序表头：点击同一列在「降序 → 升序 → 默认」之间循环。 */
+const SORT_CYCLE = ['desc', 'asc', 'default'];
 
 /* ============================================================
    纯函数
@@ -90,16 +104,8 @@ export function deriveView(snapshot, state, now = new Date()) {
 
   // —— 品牌价对比表 ——
   const baseline = seriesMap[BASELINE_ID];
-  const tableRows = Object.keys(seriesMap)
+  const brandRows = Object.keys(seriesMap)
     .filter((id) => seriesMap[id].group === 'brand')
-    .filter((id) => {
-      if (!search) return true;
-      const entry = seriesMap[id];
-      return (
-        entry.label.toLowerCase().includes(search) ||
-        String(entry.field).toLowerCase().includes(search)
-      );
-    })
     .map((id) => {
       const entry = seriesMap[id];
       const cur = currentMap[id] ?? {};
@@ -127,10 +133,19 @@ export function deriveView(snapshot, state, now = new Date()) {
       return (a.price ?? Infinity) - (b.price ?? Infinity);
     });
 
+  // 搜索**只过滤表格**：摘要卡的「主流品牌区间」必须始终按 14 家全国连锁品牌统计，
+  // 否则搜一个品牌就把区间卡改成单点，读起来像全场只剩它一家。
+  const tableRows = search
+    ? brandRows.filter(
+      (row) =>
+        row.label.toLowerCase().includes(search) || String(row.field).toLowerCase().includes(search),
+    )
+    : brandRows;
+
   // —— 摘要卡 ——
   const summaryIds = SUMMARY_CARD_IDS.filter((id) => seriesMap[id]);
   const summaryRows = summaryIds
-    .map((id) => tableRows.find((row) => row.id === id))
+    .map((id) => brandRows.find((row) => row.id === id))
     .filter((row) => row && Number.isFinite(row.price));
 
   const premiums = summaryRows
@@ -138,12 +153,23 @@ export function deriveView(snapshot, state, now = new Date()) {
     .filter((value) => Number.isFinite(value))
     .sort((a, b) => a - b);
 
+  // 快照里 current.intl.* 带一份 CI 抓取时留下的腾讯报价（`live`）。
+  // 那只是抓取瞬间的记录，**不等于此刻的实时价**，不能据此挂「实时」角标 ——
+  // 角标只在浏览器真的补齐成功后才出现（applyLiveUpdate 才会写 live）。
+  const stripLive = (cur) => {
+    const { live, ...rest } = cur ?? {};
+    return rest;
+  };
+
   const cards = {
     intl: {
-      ...(currentMap['intl.spot'] ?? {}),
+      ...stripLive(currentMap['intl.spot']),
       label: SERIES_BY_ID.get('intl.spot')?.label ?? '伦敦金现',
       secondary: currentMap['intl.comex']
-        ? { ...currentMap['intl.comex'], label: SERIES_BY_ID.get('intl.comex')?.label ?? 'COMEX 纽约黄金' }
+        ? {
+          ...stripLive(currentMap['intl.comex']),
+          label: SERIES_BY_ID.get('intl.comex')?.label ?? 'COMEX 纽约黄金',
+        }
         : null,
     },
     au9999: { ...(currentMap['cn.au9999'] ?? {}), label: SERIES_BY_ID.get('cn.au9999')?.label ?? '上金所 Au99.99' },
@@ -210,6 +236,67 @@ export function applyLiveUpdate(view, liveById) {
   return { ...view, cards };
 }
 
+/**
+ * 生成品牌 chip 的初始状态（纯函数）。
+ *
+ * 勾选状态**必须**由选中集合初始化：否则 chip 全部显示为未选中，
+ * 而用户一旦碰了任意一个 chip，onChange 会按「当前勾选」重算选中集合，
+ * 把默认选中的品牌整个清掉。
+ */
+export function buildBrandChips(brands, selectedIds) {
+  const selected = new Set(selectedIds ?? []);
+  return brands.map((item) => ({
+    id: item.id,
+    label: item.label,
+    checked: selected.has(item.id),
+  }));
+}
+
+/**
+ * 十字线 tooltip 的行数据（纯函数）。
+ *
+ * 各家发布日历不同（C11），同一天未必每条序列都有 bar。
+ * 所以取「该日期当日**或之前最近**的一根」，并在日期不一致时标出实际取值的日期 ——
+ * 这样 tooltip 永远是完整的，而不是缺行。
+ */
+export function buildTooltipRows(paths, date) {
+  const rows = [];
+  for (const path of paths ?? []) {
+    const markers = path.markers ?? [];
+    const index = lastIndexAtOrBefore(markers, date);
+    if (index < 0) continue;
+    const hit = markers[index];
+    const previous = index > 0 ? markers[index - 1] : null;
+    rows.push({
+      id: path.id,
+      label: SERIES_BY_ID.get(path.id)?.label ?? path.id,
+      value: hit.value,
+      change: previous ? hit.value - previous.value : null,
+      date: hit.date,
+      inProgress: hit.inProgress,
+      carried: hit.date !== date,
+    });
+  }
+  return rows;
+}
+
+/** markers 按日期升序，二分找 date 当日或之前最近的下标；没有则 -1。 */
+function lastIndexAtOrBefore(markers, date) {
+  let low = 0;
+  let high = markers.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (markers[mid].date <= date) {
+      found = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return found;
+}
+
 /* ============================================================
    DOM 渲染
    ============================================================ */
@@ -227,32 +314,42 @@ function deltaMarkup(value) {
   return `<span class="delta delta--${deltaClass(value)}">${formatDelta(value)}</span>`;
 }
 
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[ch]);
+}
+
 function renderCards(view) {
   const intl = view.cards.intl ?? {};
   $('intl-price').textContent = formatPrice(intl.price);
   const intlMeta = [];
   intlMeta.push(deltaMarkup(intl.change));
   if (Number.isFinite(intl.changePercent)) {
-    intlMeta.push(`${(intl.changePercent * 100).toFixed(2)}%`);
+    intlMeta.push(formatPercent(intl.changePercent));
   }
   if (intl.nightSession) intlMeta.push('<span class="badge-night">夜盘</span>');
   if (intl.live) {
-    intlMeta.push(`<span class="badge-live">实时 · 腾讯 ${intl.live.time}</span>`);
+    intlMeta.push(`<span class="badge-live">实时 · 腾讯 ${escapeHtml(intl.live.time)}</span>`);
   }
-  intlMeta.push(intl.asOf ?? '');
+  intlMeta.push(escapeHtml(intl.asOf ?? ''));
   $('intl-meta').innerHTML = intlMeta.filter(Boolean).join(' ');
 
   const sub = view.cards.intl?.secondary;
   $('intl-sub').innerHTML = sub
-    ? `COMEX ${formatPrice(sub.price)} ${formatDelta(sub.change)}（${sub.asOf ?? ''}）`
+    ? `COMEX ${formatPrice(sub.price)} ${formatDelta(sub.change)}（${escapeHtml(sub.asOf ?? '')}）`
     : '';
 
   const au = view.cards.au9999 ?? {};
   $('au-price').textContent = formatPrice(au.price);
   const auMeta = [deltaMarkup(au.change)];
-  if (Number.isFinite(au.changePercent)) auMeta.push(`${(au.changePercent * 100).toFixed(2)}%`);
+  if (Number.isFinite(au.changePercent)) auMeta.push(formatPercent(au.changePercent));
   if (au.nightSession) auMeta.push('<span class="badge-night">夜盘</span>');
-  auMeta.push(au.asOf ?? '');
+  auMeta.push(escapeHtml(au.asOf ?? ''));
   $('au-meta').innerHTML = auMeta.filter(Boolean).join(' ');
 
   const range = view.cards.brandRange ?? {};
@@ -269,55 +366,69 @@ function renderCards(view) {
   $('brand-range-meta').textContent = brandMeta.join(' · ');
 }
 
-function renderTable(view) {
+function renderTable(view, state) {
   const tbody = $('brand-tbody');
-  tbody.innerHTML = '';
+  const rows = selectTableRows(view.tableRows, state);
+  const selectedBrands = new Set(state.selectedBrands);
 
+  const parts = [];
   let lastScope = null;
-  for (const row of view.tableRows) {
+  for (const row of rows) {
     if (row.scope !== lastScope) {
       lastScope = row.scope;
       const label = { retail: '零售饰品', bar: '投资金条', wholesale: '批发基准' }[row.scope] ?? row.scope;
-      const groupRow = document.createElement('tr');
-      groupRow.innerHTML = `<td colspan="6"><span class="brand-table__scope" data-scope="${row.scope}">${label}</span></td>`;
-      tbody.append(groupRow);
+      parts.push(
+        `<tr class="brand-table__group"><td colspan="6">`
+        + `<span class="brand-table__scope" data-scope="${escapeHtml(row.scope)}">${escapeHtml(label)}</span>`
+        + `</td></tr>`,
+      );
     }
 
-    const tr = document.createElement('tr');
     const baseNote =
       row.baselineDate && row.baselineDate !== row.asOf
-        ? `<span class="premium__base">基准 ${row.baselineDate}</span>`
+        ? `<span class="premium__base">基准 ${escapeHtml(row.baselineDate)}</span>`
         : '';
-    tr.innerHTML = `
-      <th scope="row">${row.label}${row.stale ? ' <span class="badge-stale">数据陈旧</span>' : ''}</th>
-      <td class="brand-table__field">${row.field}</td>
-      <td>${formatPrice(row.price)}</td>
-      <td>${deltaMarkup(row.change)}</td>
-      <td>${row.premium === null ? '—' : formatPrice(row.premium)}${baseNote}</td>
-      <td class="brand-table__note">${row.asOf ?? ''}</td>
-    `;
-    tbody.append(tr);
+    const checked = selectedBrands.has(row.id) ? ' checked' : '';
+    const percent = Number.isFinite(row.changePercent)
+      ? `<span class="brand-table__pct">${formatPercent(row.changePercent)}</span>`
+      : '';
+
+    parts.push(
+      `<tr>`
+      + `<th scope="row">`
+      + `<label class="row-toggle">`
+      + `<input type="checkbox" data-brand="${escapeHtml(row.id)}"${checked}`
+      + ` aria-label="把${escapeHtml(row.label)}加入走势对比" />`
+      + `<span class="row-toggle__name">${escapeHtml(row.label)}</span>`
+      + `${row.stale ? ' <span class="badge-stale">数据陈旧</span>' : ''}`
+      + `</label>`
+      + `</th>`
+      + `<td class="brand-table__field">${escapeHtml(row.field)}</td>`
+      + `<td>${formatPrice(row.price)}</td>`
+      + `<td><span class="cell-pair">${deltaMarkup(row.change)}${percent}</span></td>`
+      + `<td>${row.premium === null ? '—' : formatPrice(row.premium)}${baseNote}</td>`
+      + `<td class="brand-table__note">${escapeHtml(row.asOf ?? '')}</td>`
+      + `</tr>`,
+    );
   }
+  tbody.innerHTML = parts.join('');
 
-  $('brand-table-note').textContent = view.tableRows.length
-    ? `共 ${view.tableRows.length} 条渠道 · 溢价为各渠道价格相对上金所 Au99.99 收盘价（就近取基准日）的差额（元/克）`
+  $('brand-table-note').textContent = rows.length
+    ? `共 ${rows.length} 条渠道 · 溢价为各渠道价格相对上金所 Au99.99 收盘价（就近取基准日）的差额（元/克）`
     : '没有匹配的渠道。';
-}
 
-/**
- * 生成品牌 chip 的初始状态（纯函数）。
- *
- * 勾选状态**必须**由选中集合初始化：否则 chip 全部显示为未选中，
- * 而用户一旦碰了任意一个 chip，onChange 会按「当前勾选」重算选中集合，
- * 把默认选中的品牌整个清掉。
- */
-export function buildBrandChips(brands, selectedIds) {
-  const selected = new Set(selectedIds ?? []);
-  return brands.map((item) => ({
-    id: item.id,
-    label: item.label,
-    checked: selected.has(item.id),
-  }));
+  // 表头排序状态
+  for (const button of document.querySelectorAll('#brand-table thead button[data-sort]')) {
+    const key = button.dataset.sort;
+    const th = button.closest('th');
+    if (state.sort === key) {
+      th.setAttribute('aria-sort', state.dir === 'asc' ? 'ascending' : 'descending');
+      button.dataset.dir = state.dir;
+    } else {
+      th.setAttribute('aria-sort', 'none');
+      delete button.dataset.dir;
+    }
+  }
 }
 
 function renderBrandChips(state, onChange) {
@@ -345,26 +456,64 @@ function renderBrandChips(state, onChange) {
   box.dataset.ready = '1';
 }
 
+/** 图例：色样 + 名称 + 该序列在当前区间的涨跌幅。 */
 function renderLegends(view) {
   const fill = (boxId, series) => {
     const box = $(boxId);
     box.innerHTML = '';
     for (const entry of series) {
       const meta = SERIES_BY_ID.get(entry.id);
+      const stats = summarizeSeries(entry.points);
       const item = document.createElement('span');
       item.className = 'legend__item';
       item.dataset.series = entry.id;
+
       const swatch = document.createElement('span');
       swatch.className = 'legend__swatch';
       const dash = SERIES_DASH[entry.id];
       if (dash) swatch.dataset.dash = 'dashed';
       swatch.style.color = SERIES_COLORS[entry.id] ?? 'currentcolor';
-      item.append(swatch, document.createTextNode(meta?.label ?? entry.id));
+
+      const name = document.createElement('span');
+      name.className = 'legend__name';
+      name.textContent = meta?.label ?? entry.id;
+
+      const change = document.createElement('span');
+      change.className = `legend__change delta delta--${deltaClass(stats?.change ?? null)}`;
+      change.textContent = stats ? formatPercent(stats.changePercent) : '—';
+
+      item.append(swatch, name, change);
       box.append(item);
     }
   };
   fill('chart-intl-legend', view.charts.intl);
   fill('chart-domestic-legend', view.charts.domestic);
+}
+
+/** 区间统计条：以第一条（主）序列为准，给出区间涨跌 / 最高 / 最低 / 数据点数。 */
+function renderChartStats(boxId, series, unit) {
+  const box = $(boxId);
+  if (!box) return;
+  const primary = series[0];
+  const stats = primary ? summarizeSeries(primary.points) : null;
+  if (!stats) {
+    box.innerHTML = '';
+    box.hidden = true;
+    return;
+  }
+
+  const label = SERIES_BY_ID.get(primary.id)?.label ?? primary.id;
+  const chip = (title, value, extra = '') =>
+    `<span class="stat"><span class="stat__label">${title}</span>`
+    + `<span class="stat__value">${value}</span>${extra}</span>`;
+
+  box.hidden = false;
+  box.innerHTML =
+    `<span class="stat stat--head">${escapeHtml(label)} · ${stats.count} 个数据点</span>`
+    + chip('区间涨跌', `${formatDelta(stats.change)} <span class="stat__pct">${formatPercent(stats.changePercent)}</span>`)
+    + chip('最高', `${formatPrice(stats.high.value)} <span class="stat__date">${stats.high.date.slice(5)}</span>`)
+    + chip('最低', `${formatPrice(stats.low.value)} <span class="stat__date">${stats.low.date.slice(5)}</span>`)
+    + `<span class="stat stat--unit">${escapeHtml(unit)}</span>`;
 }
 
 function renderCharts(view) {
@@ -384,6 +533,9 @@ function renderCharts(view) {
     height: domesticWidth < 480 ? 260 : 340,
     unit: '元/克',
   });
+
+  renderChartStats('chart-intl-stats', view.charts.intl, '美元/盎司');
+  renderChartStats('chart-domestic-stats', view.charts.domestic, '元/克');
 
   const intlModel = $('chart-intl').__chartModel;
   const domesticModel = $('chart-domestic').__chartModel;
@@ -406,54 +558,114 @@ function ariaLabel(series, model, unit) {
   return `${start[0]} 至 ${last[0]}，${first.id} ${formatPrice(last[1])} ${unit}，共 ${model?.paths?.[0]?.markers?.length ?? 0} 个数据点`;
 }
 
-/* ---------- 十字线 tooltip ---------- */
+/* ---------- 十字线 tooltip（指针与键盘共用） ---------- */
 
-function bindTooltip(chartId, cursorId, tooltipId, viewRef) {
+function bindTooltip(chartId, cursorId, tooltipId, viewRef, announce) {
   const wrap = document.getElementById(chartId)?.parentElement;
   const svg = document.getElementById(chartId);
   const cursor = document.getElementById(cursorId);
   const tooltip = document.getElementById(tooltipId);
   if (!wrap || !svg || !cursor || !tooltip) return;
 
+  let activeIndex = -1;
+
   const hide = () => {
     cursor.hidden = true;
     tooltip.hidden = true;
+    activeIndex = -1;
   };
 
-  wrap.addEventListener('pointermove', (event) => {
+  const showAt = (index) => {
     const model = svg.__chartModel;
-    const view = viewRef();
-    if (!model || !view) return;
-    const rect = svg.getBoundingClientRect();
-    const scale = model.width / (rect.width || model.width);
-    const x = (event.clientX - rect.left) * scale;
-
-    const markers = model.paths.flatMap((path) =>
-      path.markers.map((marker) => ({ ...marker, id: path.id })),
-    );
-    const nearest = nearestByX(markers, x);
-    if (!nearest) {
+    if (!model || !model.dateAxis?.length) return;
+    const clamped = Math.max(0, Math.min(model.dateAxis.length - 1, index));
+    const axis = model.dateAxis[clamped];
+    const rows = buildTooltipRows(model.paths, axis.date);
+    if (!rows.length) {
       hide();
       return;
     }
 
-    cursor.hidden = false;
-    cursor.style.left = `${nearest.x / scale}px`;
+    const scale = scaleOf(model);
+    if (scale === null) return;
 
-    const rows = model.paths
-      .map((path) => {
-        const hit = path.markers.find((marker) => marker.date === nearest.date);
-        if (!hit) return null;
-        const meta = SERIES_BY_ID.get(path.id);
-        return `<div>${meta?.label ?? path.id}：${formatPrice(hit.value)}</div>`;
+    activeIndex = clamped;
+    const rect = svg.getBoundingClientRect();
+
+    cursor.hidden = false;
+    cursor.style.left = `${axis.x / scale}px`;
+
+    const body = rows
+      .map((row) => {
+        const delta = row.change === null
+          ? ''
+          : `<span class="tooltip__delta delta delta--${deltaClass(row.change)}">${formatDelta(row.change)}</span>`;
+        const note = row.carried ? `<span class="tooltip__note">取 ${row.date.slice(5)}</span>` : '';
+        return `<div class="tooltip__row"><span class="tooltip__name">${escapeHtml(row.label)}</span>`
+          + `<span class="tooltip__value">${formatPrice(row.value)}</span>${delta}${note}</div>`;
       })
-      .filter(Boolean);
+      .join('');
 
     tooltip.hidden = false;
-    tooltip.innerHTML = `<div>${nearest.date}${nearest.inProgress ? '（进行中）' : ''}</div>${rows.join('')}`;
+    tooltip.innerHTML =
+      `<div class="tooltip__date">${axis.date}${rows.some((row) => row.inProgress) ? '（进行中）' : ''}</div>${body}`;
+
+    // 靠近右边缘时把 tooltip 翻到左侧，避免被裁掉
+    tooltip.classList.toggle('chart-tooltip--flip', axis.x / scale > rect.width * 0.55);
+
+    return rows;
+  };
+
+  /** 视图坐标 → SVG 坐标的缩放比；算不出有限值时返回 null，调用方必须放弃本次命中。 */
+  const scaleOf = (model) => {
+    const rect = svg.getBoundingClientRect();
+    if (!Number.isFinite(model.width) || !(rect.width > 0)) return null;
+    const scale = model.width / rect.width;
+    return Number.isFinite(scale) && scale > 0 ? scale : null;
+  };
+
+  const indexFromClientX = (clientX) => {
+    const model = svg.__chartModel;
+    if (!model?.dateAxis?.length) return -1;
+    const scale = scaleOf(model);
+    if (scale === null) return -1;
+    const x = (clientX - svg.getBoundingClientRect().left) * scale;
+    if (!Number.isFinite(x)) return -1;
+    const nearest = nearestByX(model.dateAxis, x);
+    return nearest ? model.dateAxis.indexOf(nearest) : -1;
+  };
+
+  wrap.addEventListener('pointermove', (event) => {
+    const index = indexFromClientX(event.clientX);
+    if (index < 0) return;
+    showAt(index);
   });
 
   wrap.addEventListener('pointerleave', hide);
+
+  // 键盘：图表可聚焦，左右键逐日移动十字线，读屏通过 live region 播报
+  wrap.addEventListener('keydown', (event) => {
+    const model = svg.__chartModel;
+    if (!model?.dateAxis?.length) return;
+    const last = model.dateAxis.length - 1;
+    let next = activeIndex;
+    if (event.key === 'ArrowLeft') next = activeIndex <= 0 ? 0 : activeIndex - 1;
+    else if (event.key === 'ArrowRight') next = activeIndex < 0 ? 0 : Math.min(last, activeIndex + 1);
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = last;
+    else if (event.key === 'Escape') { hide(); return; }
+    else return;
+
+    event.preventDefault();
+    const rows = showAt(next);
+    if (rows) {
+      announce(`${model.dateAxis[next].date}：${rows.map((row) => `${row.label} ${formatPrice(row.value)}`).join('，')}`);
+    }
+  });
+
+  wrap.addEventListener('blur', hide);
+
+  return { showAt, hide };
 }
 
 /* ============================================================
@@ -490,6 +702,39 @@ function applyScheme(scheme) {
    启动
    ============================================================ */
 
+/**
+ * 把腾讯的 14 字段行解析成实时报价（纯函数，可在 node 里测）。
+ *
+ * **单位陷阱**：腾讯的 `[1]` 是**百分数**（-1.79 表示 -1.79%），
+ * 而快照与页面的 `changePercent` 一律是**比率**（-0.0179）。
+ * 这里在边界上统一换算成比率 —— 否则下游格式化成百分比时会再乘一次 100，
+ * 实时补齐一成功卡片就会显示成「-179.00%」。
+ */
+export function buildLiveQuote(symbol, fields) {
+  if (!fields || fields.length !== 14) throw new Error(`腾讯响应缺少 ${symbol}`);
+  const date = fields[12];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`腾讯日期字段异常：${symbol} ${date}`);
+  const name = fields[13];
+  if (name !== TENCENT_EXPECTED[symbol]) {
+    throw new Error(`腾讯品种名不符：${symbol} 为「${name}」`);
+  }
+  const high = Number(fields[4]);
+  const low = Number(fields[5]);
+  if (!(high >= low)) throw new Error(`腾讯最高/最低颠倒：${symbol}`);
+  const price = Number(fields[0]);
+  if (!(price > 0)) throw new Error(`腾讯最新价非法：${symbol}`);
+
+  const percent = Number(fields[1]);
+  return {
+    price,
+    changePercent: Number.isFinite(percent) ? percent / 100 : null,
+    prevClose: Number(fields[7]),
+    date,
+    time: fields[6],
+    source: `tencent:${symbol}`,
+  };
+}
+
 async function fetchTencentLive() {
   const response = await fetch(TENCENT_URL);
   // 腾讯是 GBK：必须显式解码，用 response.text() 会让品种名乱码导致校验失败
@@ -499,42 +744,24 @@ async function fetchTencentLive() {
 
   const out = {};
   for (const [symbol, id] of Object.entries(TENCENT_TO_SERIES)) {
-    const fields = parsed[symbol];
-    if (!fields || fields.length !== 14) throw new Error(`腾讯响应缺少 ${symbol}`);
-    const date = fields[12];
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`腾讯日期字段异常：${symbol} ${date}`);
-    const name = fields[13];
-    if (name !== TENCENT_EXPECTED[symbol]) {
-      throw new Error(`腾讯品种名不符：${symbol} 为「${name}」`);
-    }
-    const high = Number(fields[4]);
-    const low = Number(fields[5]);
-    if (!(high >= low)) throw new Error(`腾讯最高/最低颠倒：${symbol}`);
-    const price = Number(fields[0]);
-    if (!(price > 0)) throw new Error(`腾讯最新价非法：${symbol}`);
-    out[id] = {
-      price,
-      changePercent: Number(fields[1]),
-      prevClose: Number(fields[7]),
-      date,
-      time: fields[6],
-      source: `tencent:${symbol}`,
-    };
+    out[id] = buildLiveQuote(symbol, parsed[symbol]);
   }
   return out;
 }
 
 function bootstrap() {
-  const state = {
-    range: 'month',
-    selectedSeries: ['intl.spot', 'intl.comex', 'cn.au9999'],
-    selectedBrands: [...DEFAULT_CHART_IDS],
-    search: '',
-  };
+  const state = parseHashState(window.location.hash, defaultState());
 
   let snapshot = null;
   let view = null;
   const viewRef = () => view;
+  const announce = (message) => { $('status-live').textContent = message; };
+
+  const syncUrl = () => {
+    const hash = serializeHashState(state);
+    const target = hash || `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(null, '', target);
+  };
 
   const render = () => {
     if (!snapshot) return;
@@ -550,9 +777,23 @@ function bootstrap() {
     metaBar.dataset.state = view.fetchStale || view.dataStale ? 'stale' : 'ok';
 
     renderCards(view);
-    renderTable(view);
+    renderTable(view, state);
+    renderBrandChips(state, () => {
+      const set = new Set();
+      for (const input of $('brand-chips').querySelectorAll('input:checked')) set.add(input.value);
+      state.selectedBrands = [...set];
+      render();
+      syncUrl();
+    });
     renderLegends(view);
     renderCharts(view);
+  };
+
+  /** 搜索只影响表格：重算视图但只重绘表格，避免每敲一个字就重画两张 SVG。 */
+  const renderTableOnly = () => {
+    if (!snapshot) return;
+    view = deriveView(snapshot, state);
+    renderTable(view, state);
   };
 
   const reload = async () => {
@@ -561,25 +802,37 @@ function bootstrap() {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       snapshot = await response.json();
       render();
-      maybeRefreshLive();
+      refreshLive();
     } catch (error) {
       $('meta-fetched').textContent = '数据加载失败，点「刷新」重试';
       $('meta-bar').dataset.state = 'error';
-      $('status-live').textContent = `数据加载失败：${error instanceof Error ? error.message : String(error)}`;
+      announce(`数据加载失败：${error instanceof Error ? error.message : String(error)}`);
     }
   };
 
-  const maybeRefreshLive = async (force = false) => {
-    if (!snapshot) return;
-    const stale = isStale(snapshot.meta.generatedAt, new Date());
-    if (!force && !stale) return;
+  let liveInFlight = false;
+  let lastLiveAt = 0;
+
+  const refreshLive = async () => {
+    if (!snapshot || liveInFlight) return;
+    liveInFlight = true;
+    const button = $('refresh-btn');
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = '刷新中…';
     try {
       const live = await fetchTencentLive();
       view = applyLiveUpdate(view, live);
+      lastLiveAt = Date.now();
       renderCards(view);
-      $('status-live').textContent = '国际现货已更新为实时价';
-    } catch (error) {
-      $('status-live').textContent = `数据源暂不可用，当前显示 ${formatStamp(snapshot.meta.generatedAt)} 的快照`;
+      announce('国际现货已更新为实时价');
+    } catch {
+      announce(`数据源暂不可用，当前显示 ${formatStamp(snapshot.meta.generatedAt)} 的快照`);
+    } finally {
+      liveInFlight = false;
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      button.textContent = '刷新';
     }
   };
 
@@ -587,6 +840,7 @@ function bootstrap() {
   $('range-tabs').addEventListener('change', (event) => {
     state.range = event.target.value;
     render();
+    syncUrl();
   });
   $('series-chips').addEventListener('change', (event) => {
     const id = event.target.value;
@@ -595,20 +849,50 @@ function bootstrap() {
     else set.delete(id);
     state.selectedSeries = [...set];
     render();
+    syncUrl();
   });
-  renderBrandChips(state, () => {
-    const set = new Set();
-    for (const input of $('brand-chips').querySelectorAll('input:checked')) set.add(input.value);
+  $('scope-tabs').addEventListener('change', (event) => {
+    state.scope = event.target.value;
+    renderTableOnly();
+    syncUrl();
+  });
+  $('brand-tbody').addEventListener('change', (event) => {
+    const id = event.target.dataset?.brand;
+    if (!id) return;
+    const set = new Set(state.selectedBrands);
+    if (event.target.checked) set.add(id);
+    else set.delete(id);
     state.selectedBrands = [...set];
     render();
+    syncUrl();
+  });
+  $('brand-table').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-sort]');
+    if (!button) return;
+    const key = button.dataset.sort;
+    if (state.sort !== key) {
+      state.sort = key;
+      state.dir = 'desc';
+    } else {
+      const next = SORT_CYCLE[(SORT_CYCLE.indexOf(state.dir) + 1) % SORT_CYCLE.length];
+      if (next === 'default') {
+        state.sort = 'default';
+        state.dir = 'desc';
+      } else {
+        state.dir = next;
+      }
+    }
+    renderTableOnly();
+    syncUrl();
   });
   $('brand-search').addEventListener('input', (event) => {
     state.search = event.target.value;
-    render();
+    renderTableOnly();
+    syncUrl();
   });
   $('refresh-btn').addEventListener('click', () => {
-    $('status-live').textContent = '正在刷新…';
-    maybeRefreshLive(true);
+    announce('正在刷新…');
+    refreshLive();
   });
 
   // —— 主题切换 ——
@@ -616,14 +900,40 @@ function bootstrap() {
     const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
     const scheme = nextScheme(currentScheme(), systemDark);
     applyScheme(scheme);
-    $('status-live').textContent = scheme === 'light dark' ? '已跟随系统主题' : `已切换到${scheme === 'dark' ? '深色' : '浅色'}主题`;
+    announce(scheme === 'light dark' ? '已跟随系统主题' : `已切换到${scheme === 'dark' ? '深色' : '浅色'}主题`);
   });
 
-  bindTooltip('chart-intl', 'chart-intl-cursor', 'chart-intl-tooltip', viewRef);
-  bindTooltip('chart-domestic', 'chart-domestic-cursor', 'chart-domestic-tooltip', viewRef);
+  bindTooltip('chart-intl', 'chart-intl-cursor', 'chart-intl-tooltip', viewRef, announce);
+  bindTooltip('chart-domestic', 'chart-domestic-cursor', 'chart-domestic-tooltip', viewRef, announce);
 
-  window.addEventListener('resize', () => {
-    if (view) renderCharts(view);
+  // —— 图表重绘：ResizeObserver + rAF 合并，避免拖动窗口时逐帧重算 40 条序列 ——
+  let resizeFrame = 0;
+  const scheduleChartResize = () => {
+    if (resizeFrame) return;
+    resizeFrame = window.requestAnimationFrame(() => {
+      resizeFrame = 0;
+      if (view) renderCharts(view);
+    });
+  };
+
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(scheduleChartResize);
+    for (const id of ['chart-intl', 'chart-domestic']) {
+      const node = document.getElementById(id)?.parentElement;
+      if (node) observer.observe(node);
+    }
+  } else {
+    window.addEventListener('resize', scheduleChartResize);
+  }
+
+  // —— 实时价自动刷新：只在页面可见时计时，回到前台时补一次 ——
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') refreshLive();
+  }, LIVE_INTERVAL_MS);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - lastLiveAt >= LIVE_INTERVAL_MS) refreshLive();
   });
 
   reload();

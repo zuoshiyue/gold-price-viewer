@@ -20,6 +20,23 @@ export function parseDateOnly(value) {
   return new Date(`${value}T00:00:00+08:00`);
 }
 
+/**
+ * parseDateOnly 的毫秒值版本，带缓存。
+ *
+ * 图表每次重绘（区间切换、窗口缩放）都要把成千上万个日期字符串解析成时间戳，
+ * 而日期总数是有限的（≤ 900 个交易日 × 各家发布日历），缓存后重绘少掉大量 Date 构造。
+ */
+const dateTimeCache = new Map();
+
+export function dateTime(value) {
+  let stamp = dateTimeCache.get(value);
+  if (stamp === undefined) {
+    stamp = parseDateOnly(value).getTime();
+    dateTimeCache.set(value, stamp);
+  }
+  return stamp;
+}
+
 /** 把一个时刻转成北京时间的 YYYY-MM-DD。 */
 export function beijingDate(value) {
   return new Date(value.getTime() + 8 * 3600000).toISOString().slice(0, 10);
@@ -144,6 +161,49 @@ export function formatDelta(value) {
 export function deltaClass(value) {
   if (value === null || value === undefined || !Number.isFinite(value) || value === 0) return 'flat';
   return value > 0 ? 'up' : 'down';
+}
+
+/**
+ * 涨跌幅格式化。`changePercent` 在快照里是**比率**（0.0256 = 2.56%），展示时 ×100。
+ * 正数带 + 号，负数带 - 号；空值显示破折号。
+ */
+export function formatPercent(ratio, digits = 2) {
+  if (ratio === null || ratio === undefined || !Number.isFinite(ratio)) return '—';
+  const percent = ratio * 100;
+  const sign = percent > 0 ? '+' : '';
+  return `${sign}${percent.toFixed(digits)}%`;
+}
+
+/**
+ * 区间统计：首尾、涨跌、最高、最低、点数。
+ * points 形如 [[date, value], ...]，空值（null）跳过；一个有效点都没有时返回 null。
+ */
+export function summarizeSeries(points) {
+  const valid = (points ?? []).filter(([, value]) => Number.isFinite(value));
+  if (valid.length === 0) return null;
+
+  let high = valid[0];
+  let low = valid[0];
+  for (const point of valid) {
+    if (point[1] > high[1]) high = point;
+    if (point[1] < low[1]) low = point;
+  }
+
+  const first = valid[0];
+  const last = valid[valid.length - 1];
+  const hasRange = valid.length > 1;
+  const change = hasRange ? last[1] - first[1] : null;
+  const changePercent = hasRange && first[1] !== 0 ? change / first[1] : null;
+
+  return {
+    first,
+    last,
+    high: { date: high[0], value: high[1] },
+    low: { date: low[0], value: low[1] },
+    change,
+    changePercent,
+    count: valid.length,
+  };
 }
 
 /** 快照是否过期（CI 心跳停了多久算滞后）。 */

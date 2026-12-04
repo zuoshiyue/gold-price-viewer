@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { deriveView, applyLiveUpdate, parseTencentText, buildBrandChips } from './app.js';
+import {
+  deriveView,
+  applyLiveUpdate,
+  parseTencentText,
+  buildBrandChips,
+  buildTooltipRows,
+  buildLiveQuote,
+} from './app.js';
+import { formatPercent } from './logic.js';
 
 /** 手写的迷你快照：不依赖真实数据文件，测试自洽。 */
 function makeSnapshot({ brandLastDate = '2026-11-30' } = {}) {
@@ -131,14 +139,16 @@ test('实时补齐只改国际卡片的现价与涨跌，图表对象不动', ()
   const after = applyLiveUpdate(view, {
     'intl.spot': {
       price: 3662.39,
-      changePercent: 0.23,
+      // 腾讯的涨跌幅在边界上已换算成比率（见 buildLiveQuote）
+      changePercent: 0.0023,
       prevClose: 3654.15,
       date: '2026-11-30',
       time: '21:12:00',
     },
   });
   assert.equal(after.cards.intl.price, 3662.39);
-  assert.equal(after.cards.intl.changePercent, 0.23);
+  assert.equal(after.cards.intl.changePercent, 0.0023);
+  assert.equal(formatPercent(after.cards.intl.changePercent), '+0.23%');
   assert.equal(after.cards.intl.change, 3662.39 - 3654.15);
   assert.equal(after.cards.intl.live.date, '2026-11-30');
   assert.equal(after.charts, before.charts, '图表数据不应被实时补齐改动');
@@ -178,3 +188,113 @@ test('品牌 chip 列表里每一项都有可访问的名字', () => {
   assert.equal(chips[0].label, '周大福');
   assert.ok(chips[0].label.length > 0);
 });
+
+/* ---------- 实时报价解析 ---------- */
+
+const XAU_FIELDS = [
+  '3662.39', '-1.79', '3662.39', '3662.74', '3704.27', '3646.53',
+  '21:12:00', '3654.15', '3654.39', '0', '0', '0',
+  '2026-11-30', '伦敦金（现货黄金）',
+];
+
+test('腾讯报价：涨跌幅百分数换算成比率（否则页面会显示 -179%）', () => {
+  const quote = buildLiveQuote('hf_XAU', XAU_FIELDS);
+  assert.equal(quote.price, 3662.39);
+  assert.equal(quote.changePercent, -1.79 / 100);
+  assert.equal(formatPercent(quote.changePercent), '-1.79%');
+  assert.equal(quote.prevClose, 3654.15);
+  assert.equal(quote.date, '2026-11-30');
+  assert.equal(quote.time, '21:12:00');
+  assert.equal(quote.source, 'tencent:hf_XAU');
+});
+
+test('腾讯报价：字段数不是 14 则报错', () => {
+  assert.throws(() => buildLiveQuote('hf_XAU', XAU_FIELDS.slice(0, 13)), /缺少/);
+  assert.throws(() => buildLiveQuote('hf_XAU', undefined), /缺少/);
+});
+
+test('腾讯报价：品种名不符则报错（防上游 code 漂移）', () => {
+  const fields = [...XAU_FIELDS.slice(0, 13), '纽约黄金'];
+  assert.throws(() => buildLiveQuote('hf_XAU', fields), /品种名不符/);
+});
+
+test('腾讯报价：日期格式、最高最低、最新价都会被校验', () => {
+  assert.throws(
+    () => buildLiveQuote('hf_XAU', [...XAU_FIELDS.slice(0, 12), '2026/11/30', '伦敦金（现货黄金）']),
+    /日期字段异常/,
+  );
+  const swapped = [...XAU_FIELDS];
+  swapped[4] = '3600.00';
+  swapped[5] = '3700.00';
+  assert.throws(() => buildLiveQuote('hf_XAU', swapped), /最高\/最低颠倒/);
+  const zeroPrice = [...XAU_FIELDS];
+  zeroPrice[0] = '0';
+  assert.throws(() => buildLiveQuote('hf_XAU', zeroPrice), /最新价非法/);
+});
+
+/* ---------- 摘要卡与搜索解耦 ---------- */
+
+test('搜索只过滤表格，不改摘要卡的品牌区间', () => {
+  const snapshot = makeSnapshot();
+  const base = deriveView(snapshot, STATE);
+  const searched = deriveView(snapshot, { ...STATE, search: '周大' });
+  assert.equal(searched.tableRows.length, 1);
+  assert.equal(searched.cards.brandRange.count, base.cards.brandRange.count);
+  assert.equal(searched.cards.brandRange.min, base.cards.brandRange.min);
+  assert.equal(searched.cards.brandRange.max, base.cards.brandRange.max);
+});
+
+test('快照里 CI 留下的腾讯报价不会让卡片挂「实时」角标', () => {
+  const snapshot = makeSnapshot();
+  snapshot.current['intl.spot'].live = {
+    price: 3662.39, changePercent: -1.79, date: '2026-11-30', time: '21:12:00',
+  };
+  const view = deriveView(snapshot, STATE);
+  assert.equal(view.cards.intl.live, undefined, '未做浏览器实时补齐时不应有 live');
+  assert.equal(view.cards.intl.price, 3658.6, '主数字仍是日线收盘价');
+});
+
+/* ---------- 十字线 tooltip ---------- */
+
+test('tooltip：序列当天没有 bar 时取之前最近的一根，并标出实际日期', () => {
+  const paths = [
+    {
+      id: 'cn.au9999',
+      markers: [
+        { date: '2026-11-27', value: 784, inProgress: false },
+        { date: '2026-11-30', value: 783.62, inProgress: true },
+      ],
+    },
+    {
+      id: 'brand.zdf',
+      markers: [{ date: '2026-11-27', value: 1093, inProgress: false }],
+    },
+  ];
+  const rows = buildTooltipRows(paths, '2026-11-30');
+  assert.equal(rows.length, 2);
+
+  const au = rows.find((r) => r.id === 'cn.au9999');
+  assert.equal(au.carried, false);
+  assert.equal(au.value, 783.62);
+  assert.ok(Math.abs(au.change - (783.62 - 784)) < 1e-9);
+  assert.equal(au.inProgress, true);
+
+  const zdf = rows.find((r) => r.id === 'brand.zdf');
+  assert.equal(zdf.carried, true);
+  assert.equal(zdf.date, '2026-11-27');
+  assert.equal(zdf.value, 1093);
+});
+
+test('tooltip：区间内第一个点没有前值，涨跌为 null', () => {
+  const paths = [{ id: 'cn.au9999', markers: [{ date: '2026-11-27', value: 784, inProgress: false }] }];
+  const rows = buildTooltipRows(paths, '2026-11-27');
+  assert.equal(rows[0].change, null);
+});
+
+test('tooltip：日期早于序列起点则不返回该行', () => {
+  const paths = [{ id: 'cn.au9999', markers: [{ date: '2026-11-27', value: 784, inProgress: false }] }];
+  assert.deepEqual(buildTooltipRows(paths, '2026-11-26'), []);
+  assert.deepEqual(buildTooltipRows([], '2026-11-27'), []);
+  assert.deepEqual(buildTooltipRows(undefined, '2026-11-27'), []);
+});
+

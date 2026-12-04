@@ -9,8 +9,8 @@
  * - 当日进行中的那一个点画成**空心圆**。
  */
 
-import { parseDateOnly, buildSmoothPath } from './logic.js?v=20261130.2';
-import { SERIES } from '../scripts/lib/series.mjs?v=20261130.2';
+import { dateTime, buildSmoothPath } from './logic.js?v=20261204.1';
+import { SERIES } from '../scripts/lib/series.mjs?v=20261204.1';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -139,19 +139,36 @@ export function buildScales({ series = [], width = 320, height = 260, pad } = {}
   plot.width = Math.max(1, plot.right - plot.left);
   plot.height = Math.max(1, plot.bottom - plot.top);
 
-  const times = collectDates(series).map((date) => parseDateOnly(date).getTime());
-  const tMin = times.length ? Math.min(...times) : 0;
-  const tMax = times.length ? Math.max(...times) : 1;
+  // 不用 Math.min(...times)：全部序列 + 近三年区间时元素可达数万个，展开成实参有爆栈风险
+  const times = collectDates(series).map((date) => dateTime(date));
+  let tMin = 0;
+  let tMax = 1;
+  if (times.length) {
+    tMin = times[0];
+    tMax = times[0];
+    for (const t of times) {
+      if (t < tMin) tMin = t;
+      if (t > tMax) tMax = t;
+    }
+  }
 
   const x = (date) => {
-    const t = parseDateOnly(date).getTime();
+    const t = dateTime(date);
     if (tMax === tMin) return plot.left + plot.width / 2;
     return plot.left + ((t - tMin) / (tMax - tMin)) * plot.width;
   };
 
   const values = collectValues(series);
-  const min = values.length ? Math.min(...values) : 0;
-  const max = values.length ? Math.max(...values) : 1;
+  let min = 0;
+  let max = 1;
+  if (values.length) {
+    min = values[0];
+    max = values[0];
+    for (const value of values) {
+      if (value < min) min = value;
+      if (value > max) max = value;
+    }
+  }
   // 没有数据时不画刻度（空图不该出现 0–1 的假坐标轴）
   const ticks = values.length ? niceTicks(min, max, 5) : [];
   const yMin = ticks[0] ?? 0;
@@ -193,13 +210,18 @@ export function buildChartModel({ series = [], width = 320, height = 260 } = {})
     return { x: scales.x(date), text: date.slice(2).replace(/-/g, '/') };
   });
 
+  // 十字线 / 键盘导航用：并集日期轴（升序），带像素横坐标
+  const dateAxis = union.map((date) => ({ date, x: scales.x(date) }));
+
   // 大数值不带小数：国际金价是 4 位数，带小数会被左边距截断（"2200.00" → "200.00"）
   const yLabels = ticks.map((tick) => ({
     y: scales.y(tick),
     text: Math.abs(tick) >= 1000 ? tick.toFixed(0) : tick.toFixed(2),
   }));
 
-  return { scales, plot, paths, xLabels, yLabels };
+  // width / height 必须随模型一起返回：十字线要用 model.width / rect.width 换算缩放，
+  // 缺了它算出来是 NaN，nearestByX 永远命中不到，tooltip 会静默失效（首版就踩过这个坑）。
+  return { scales, plot, paths, xLabels, yLabels, dateAxis, width, height };
 }
 
 function el(tag, attrs = {}) {

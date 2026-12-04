@@ -20,8 +20,22 @@
       name="description"
       content="国际金价（伦敦金现、COMEX 纽约黄金）、上金所 Au99.99 / 黄金 T+D，以及 34 家金店渠道的足金与饰品金价，含较交易所基准的溢价对比。"
     />
+    <meta name="theme-color" content="#f5f1e7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#14110c" media="(prefers-color-scheme: dark)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="金价看板 · 国际金价 / 上金所 / 金店金价与走势" />
+    <meta
+      property="og:description"
+      content="国际金价、上金所 Au99.99 与 34 家金店渠道金价，含较交易所基准的溢价对比与两张同量纲走势图。"
+    />
+    <meta property="og:url" content="https://zuoshiyue.github.io/gold-price-viewer/" />
+    <meta name="twitter:card" content="summary" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23c8902a'/%3E%3Cpath d='M16 7l6 9-6 9-6-9z' fill='%23fff6dc'/%3E%3C/svg%3E"
+    />
     <title>金价看板 · 国际金价 / 上金所 / 金店金价与走势</title>
-    <link rel="stylesheet" href="./assets/styles.css?v=20261130.2" />
+    <link rel="stylesheet" href="./assets/styles.css?v=20261204.1" />
   </head>
   <body>
     <a class="skip-link" href="#main">跳到主内容</a>
@@ -54,8 +68,14 @@
       </div>
     </header>
 
+    <nav class="quick-nav" aria-label="页面内导航">
+      <a href="#summary">当前价格</a>
+      <a href="#table">渠道对比</a>
+      <a href="#charts">走势</a>
+    </nav>
+
     <main id="main">
-      <section class="panel" aria-labelledby="summary-heading">
+      <section class="panel" id="summary" aria-labelledby="summary-heading">
         <h2 id="summary-heading" class="panel__title">当前价格</h2>
         <div class="card-grid">
           <article class="card" id="card-intl" data-accent="intl">
@@ -88,26 +108,51 @@
         </div>
       </section>
 
-      <section class="panel" aria-labelledby="table-heading">
+      <section class="panel" id="table" aria-labelledby="table-heading">
         <h2 id="table-heading" class="panel__title">金店与金条价格</h2>
         <div class="table-toolbar">
           <label class="field" for="brand-search">
             <span class="field__label">搜索渠道</span>
             <input type="search" id="brand-search" name="brand-search" placeholder="输入名称或口径" autocomplete="off" />
           </label>
+          <fieldset class="segmented" id="scope-tabs">
+            <legend class="field__label">口径</legend>
+            <label class="segmented__item" for="scope-all">
+              <input type="radio" id="scope-all" name="scope" value="all" checked />
+              <span>全部</span>
+            </label>
+            <label class="segmented__item" for="scope-retail">
+              <input type="radio" id="scope-retail" name="scope" value="retail" />
+              <span>零售饰品</span>
+            </label>
+            <label class="segmented__item" for="scope-bar">
+              <input type="radio" id="scope-bar" name="scope" value="bar" />
+              <span>投资金条</span>
+            </label>
+            <label class="segmented__item" for="scope-wholesale">
+              <input type="radio" id="scope-wholesale" name="scope" value="wholesale" />
+              <span>批发基准</span>
+            </label>
+          </fieldset>
         </div>
         <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="table-heading">
           <table class="brand-table" id="brand-table">
             <caption>
-              零售饰品、投资金条、批发基准三档口径不可混比；溢价为各渠道价格相对上金所 Au99.99 收盘价的差额（元/克）。
+              零售饰品、投资金条、批发基准三档口径不可混比；溢价为各渠道价格相对上金所 Au99.99 收盘价的差额（元/克）。勾选渠道名可加入下方走势图。
             </caption>
             <thead>
               <tr>
                 <th scope="col">渠道</th>
                 <th scope="col">上游口径</th>
-                <th scope="col">现价（元/克）</th>
-                <th scope="col">日涨跌</th>
-                <th scope="col">较 Au99.99</th>
+                <th scope="col" aria-sort="none">
+                  <button type="button" class="sort-btn" data-sort="price">现价（元/克）</button>
+                </th>
+                <th scope="col" aria-sort="none">
+                  <button type="button" class="sort-btn" data-sort="change">日涨跌</button>
+                </th>
+                <th scope="col" aria-sort="none">
+                  <button type="button" class="sort-btn" data-sort="premium">较 Au99.99</button>
+                </th>
                 <th scope="col">数据日期</th>
               </tr>
             </thead>
@@ -175,33 +220,47 @@
         </div>
       </section>
 
-      <figure class="chart-figure">
-        <figcaption class="chart-figure__caption">
-          <span id="chart-intl-title">国际金价走势</span>
-          <span class="chart-figure__hint">圆点为各交易日收盘价，曲线为趋势连线；空心点为当日进行中</span>
-        </figcaption>
-        <div class="chart-wrap">
-          <svg id="chart-intl" role="img" aria-label="国际金价走势图" preserveAspectRatio="xMidYMid meet"></svg>
-          <div id="chart-intl-cursor" class="chart-cursor" aria-hidden="true" hidden></div>
-          <div id="chart-intl-tooltip" class="chart-tooltip" hidden></div>
-          <p id="chart-intl-empty" class="chart-empty" hidden></p>
-        </div>
-        <div class="legend" id="chart-intl-legend"></div>
-      </figure>
+      <div class="charts" id="charts">
+        <figure class="chart-figure">
+          <figcaption class="chart-figure__caption">
+            <span id="chart-intl-title">国际金价走势</span>
+            <span class="chart-figure__hint">圆点为各交易日收盘价，曲线为趋势连线；空心点为当日进行中</span>
+          </figcaption>
+          <div class="chart-stats" id="chart-intl-stats" hidden></div>
+          <div
+            class="chart-wrap"
+            tabindex="0"
+            role="group"
+            aria-label="国际金价走势图，左右方向键逐日查看数值"
+          >
+            <svg id="chart-intl" role="img" aria-label="国际金价走势图" preserveAspectRatio="xMidYMid meet"></svg>
+            <div id="chart-intl-cursor" class="chart-cursor" aria-hidden="true" hidden></div>
+            <div id="chart-intl-tooltip" class="chart-tooltip" hidden></div>
+            <p id="chart-intl-empty" class="chart-empty" hidden></p>
+          </div>
+          <div class="legend" id="chart-intl-legend"></div>
+        </figure>
 
-      <figure class="chart-figure">
-        <figcaption class="chart-figure__caption">
-          <span id="chart-domestic-title">国内与饰品金价走势</span>
-          <span class="chart-figure__hint">同轴可直接读出品牌相对交易所基准的价差</span>
-        </figcaption>
-        <div class="chart-wrap">
-          <svg id="chart-domestic" role="img" aria-label="国内与饰品金价走势图" preserveAspectRatio="xMidYMid meet"></svg>
-          <div id="chart-domestic-cursor" class="chart-cursor" aria-hidden="true" hidden></div>
-          <div id="chart-domestic-tooltip" class="chart-tooltip" hidden></div>
-          <p id="chart-domestic-empty" class="chart-empty" hidden></p>
-        </div>
-        <div class="legend" id="chart-domestic-legend"></div>
-      </figure>
+        <figure class="chart-figure">
+          <figcaption class="chart-figure__caption">
+            <span id="chart-domestic-title">国内与饰品金价走势</span>
+            <span class="chart-figure__hint">同轴可直接读出品牌相对交易所基准的价差</span>
+          </figcaption>
+          <div class="chart-stats" id="chart-domestic-stats" hidden></div>
+          <div
+            class="chart-wrap"
+            tabindex="0"
+            role="group"
+            aria-label="国内与饰品金价走势图，左右方向键逐日查看数值"
+          >
+            <svg id="chart-domestic" role="img" aria-label="国内与饰品金价走势图" preserveAspectRatio="xMidYMid meet"></svg>
+            <div id="chart-domestic-cursor" class="chart-cursor" aria-hidden="true" hidden></div>
+            <div id="chart-domestic-tooltip" class="chart-tooltip" hidden></div>
+            <p id="chart-domestic-empty" class="chart-empty" hidden></p>
+          </div>
+          <div class="legend" id="chart-domestic-legend"></div>
+        </figure>
+      </div>
     </main>
 
     <footer class="footer">
@@ -213,11 +272,13 @@
         国际金价为<strong>美元/盎司</strong>，上金所与金店为<strong>元/克</strong>，两者不做折算比较。渠道价为零售挂牌价，
         <strong>非成交价</strong>；零售饰品、投资金条、批发基准三档口径不可混排。
       </p>
-      <p class="footer__muted">数据由 GitHub Actions 定时抓取并入库，页面读取仓库内快照；国际现货可由浏览器实时补齐。</p>
+      <p class="footer__muted">
+        数据由 GitHub Actions 定时抓取并入库，页面读取仓库内快照；国际现货由浏览器实时补齐（页面可见时每分钟刷新一次）。
+      </p>
     </footer>
 
     <p id="status-live" class="visually-hidden" role="status" aria-live="polite"></p>
 
-    <script type="module" src="./assets/app.js?v=20261130.2"></script>
+    <script type="module" src="./assets/app.js?v=20261204.1"></script>
   </body>
 </html>

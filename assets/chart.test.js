@@ -156,3 +156,40 @@ function pathYs(d) {
   }
   return ys;
 }
+
+test('模型必须带 width / height：十字线缩放依赖它，缺了会算出 NaN 并让 tooltip 静默失效', () => {
+  const model = buildChartModel({
+    series: [{ id: 'a', points: [['2026-11-27', 1], ['2026-11-30', 2]] }],
+    width: 400,
+    height: 240,
+  });
+  assert.equal(model.width, 400);
+  assert.equal(model.height, 240);
+  assert.ok(Number.isFinite(model.width), 'width 必须是有限数');
+  assert.equal(model.scales.width, 400);
+});
+
+test('dateAxis：升序、覆盖并集、x 为有限数（nearestByX 命中依赖它）', () => {
+  const model = buildChartModel({
+    series: [
+      { id: 'a', points: [['2026-11-27', 1], ['2026-11-30', 2]] },
+      { id: 'b', points: [['2026-11-28', 3], ['2026-12-02', 4]] },
+    ],
+    width: 400,
+    height: 240,
+  });
+  assert.deepEqual(model.dateAxis.map((t) => t.date), [
+    '2026-11-27', '2026-11-28', '2026-11-30', '2026-12-02',
+  ]);
+  for (const tick of model.dateAxis) {
+    assert.ok(Number.isFinite(tick.x), `${tick.date} 的 x 不是有限数`);
+  }
+  const xs = model.dateAxis.map((t) => t.x);
+  assert.deepEqual(xs, [...xs].sort((a, b) => a - b), 'x 必须随日期单调递增');
+});
+
+test('空序列时 dateAxis 为空数组，不会抛异常', () => {
+  const model = buildChartModel({ series: [], width: 400, height: 240 });
+  assert.deepEqual(model.dateAxis, []);
+});
+

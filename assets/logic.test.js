@@ -16,6 +16,9 @@ import {
   isDataStale,
   nearestByX,
   formatStamp,
+  formatPercent,
+  summarizeSeries,
+  dateTime,
 } from './logic.js';
 
 test('区间常量含四档', () => {
@@ -177,3 +180,58 @@ test('十字线取最近的数据点', () => {
 test('抓取时间格式化', () => {
   assert.match(formatStamp('2026-11-30T15:20:11+08:00'), /11-30\s+15:20/);
 });
+
+/* ---------- 涨跌幅与区间统计 ---------- */
+
+test('formatPercent：比率 ×100，正数带 + 号', () => {
+  assert.equal(formatPercent(0.0256), '+2.56%');
+  assert.equal(formatPercent(-0.01799), '-1.80%');
+  assert.equal(formatPercent(0), '0.00%');
+  assert.equal(formatPercent(null), '—');
+  assert.equal(formatPercent(NaN), '—');
+  assert.equal(formatPercent(0.123456, 1), '+12.3%');
+});
+
+test('summarizeSeries：首尾、涨跌、最高、最低、点数', () => {
+  const stats = summarizeSeries([
+    ['2026-11-27', 100],
+    ['2026-11-28', 120],
+    ['2026-11-30', 90],
+    ['2026-12-01', 110],
+  ]);
+  assert.equal(stats.count, 4);
+  assert.equal(stats.change, 10);
+  assert.equal(stats.changePercent, 0.1);
+  assert.deepEqual(stats.high, { date: '2026-11-28', value: 120 });
+  assert.deepEqual(stats.low, { date: '2026-11-30', value: 90 });
+});
+
+test('summarizeSeries：跳过空值，只有一个点时涨跌为 null', () => {
+  const stats = summarizeSeries([
+    ['2026-11-27', null],
+    ['2026-11-28', 120],
+  ]);
+  assert.equal(stats.count, 1);
+  assert.equal(stats.change, null);
+  assert.equal(stats.changePercent, null);
+
+  const single = summarizeSeries([['2026-11-27', 100]]);
+  assert.equal(single.count, 1);
+  assert.equal(single.change, null);
+});
+
+test('summarizeSeries：没有有效点返回 null', () => {
+  assert.equal(summarizeSeries([]), null);
+  assert.equal(summarizeSeries([['2026-11-27', null]]), null);
+  assert.equal(summarizeSeries(undefined), null);
+});
+
+test('dateTime：与 parseDateOnly 同值，且缓存后重复调用不再构造 Date', () => {
+  assert.equal(dateTime('2026-11-30'), parseDateOnly('2026-11-30').getTime());
+  const first = dateTime('2026-12-04');
+  const second = dateTime('2026-12-04');
+  assert.equal(first, second);
+  // 缓存不能把不同日期串在一起
+  assert.notEqual(dateTime('2026-12-03'), dateTime('2026-12-04'));
+});
+
