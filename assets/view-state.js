@@ -6,8 +6,8 @@
  * 2. 序列 id 必须按 group 校验 —— 参考序列与品牌序列各走各的筛选通道。
  */
 
-import { RANGES } from './logic.js?v=20261204.1';
-import { SERIES_BY_ID, DEFAULT_CHART_IDS } from '../scripts/lib/series.mjs?v=20261204.1';
+import { RANGES } from './logic.js?v=20261205.1';
+import { SERIES_BY_ID, DEFAULT_CHART_IDS } from '../scripts/lib/series.mjs?v=20261205.1';
 
 /** 口径筛选项。 */
 export const SCOPES = ['all', 'retail', 'bar', 'wholesale'];

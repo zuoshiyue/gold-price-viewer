@@ -7,6 +7,7 @@ import {
   niceTicks,
   buildScales,
   buildChartModel,
+  axisLabelBudget,
 } from './chart.js';
 import { SERIES } from '../scripts/lib/series.mjs';
 
@@ -167,6 +168,34 @@ test('模型必须带 width / height：十字线缩放依赖它，缺了会算�
   assert.equal(model.height, 240);
   assert.ok(Number.isFinite(model.width), 'width 必须是有限数');
   assert.equal(model.scales.width, 400);
+});
+
+test('x 轴标签预算：窄屏自动减少标签数量', () => {
+  assert.equal(axisLabelBudget(317), 4, '375px 手机上的画布宽度应给 4 个标签');
+  assert.equal(axisLabelBudget(320), 4);
+  assert.equal(axisLabelBudget(460), 4);
+  assert.equal(axisLabelBudget(600), 5);
+  assert.equal(axisLabelBudget(1200), 6);
+  assert.equal(axisLabelBudget(0), 3, '非法宽度也要给出安全值');
+});
+
+test('窄屏 x 轴标签不压字：相邻标签的像素间距要大于标签文字宽度', () => {
+  const points = Array.from({ length: 24 }, (_, i) => [
+    `2026-11-${String(i + 1).padStart(2, '0')}`,
+    100 + i,
+  ]);
+  const width = 317; // 375px 屏幕上的实际画布宽
+  const model = buildChartModel({
+    series: [{ id: 'a', points }],
+    width,
+    height: 290,
+    maxLabels: axisLabelBudget(width),
+  });
+  assert.ok(model.xLabels.length <= 5, `标签不该多于 5 个，实际 ${model.xLabels.length}`);
+  const gaps = model.xLabels.slice(1).map((label, i) => label.x - model.xLabels[i].x);
+  const minGap = Math.min(...gaps);
+  // "26/11/03" 在 11px 字号下约 42px 宽
+  assert.ok(minGap >= 45, `相邻标签最小间距只有 ${minGap.toFixed(1)}px，会压字`);
 });
 
 test('dateAxis：升序、覆盖并集、x 为有限数（nearestByX 命中依赖它）', () => {

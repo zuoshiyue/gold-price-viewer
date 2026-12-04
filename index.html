@@ -20,8 +20,8 @@
       name="description"
       content="国际金价（伦敦金现、COMEX 纽约黄金）、上金所 Au99.99 / 黄金 T+D，以及 34 家金店渠道的足金与饰品金价，含较交易所基准的溢价对比。"
     />
-    <meta name="theme-color" content="#f5f1e7" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#14110c" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f7f5f0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="金价看板 · 国际金价 / 上金所 / 金店金价与走势" />
     <meta
@@ -32,86 +32,254 @@
     <meta name="twitter:card" content="summary" />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23c8902a'/%3E%3Cpath d='M16 7l6 9-6 9-6-9z' fill='%23fff6dc'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23a9761b'/%3E%3Cpath d='M8 21l5-6 4 3 7-8' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
     />
     <title>金价看板 · 国际金价 / 上金所 / 金店金价与走势</title>
-    <link rel="stylesheet" href="./assets/styles.css?v=20261204.1" />
+    <link rel="stylesheet" href="./assets/styles.css?v=20261205.1" />
   </head>
   <body>
     <a class="skip-link" href="#main">跳到主内容</a>
 
-    <header class="topbar">
-      <div class="topbar__title">
-        <h1>金价看板</h1>
-        <p class="topbar__subtitle">国际 · 上金所 · 金店零售</p>
-      </div>
-      <div class="topbar__tools">
-        <p class="meta" id="meta-bar" role="status">
-          <span class="meta__row" id="meta-fetched">正在加载数据…</span>
-          <span class="meta__row" id="meta-latest"></span>
-        </p>
-        <button type="button" id="refresh-btn" class="btn">刷新</button>
-        <button type="button" id="theme-toggle" class="btn btn--icon" aria-label="切换深色主题">
-          <span class="theme-toggle__light" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    <header class="site-header">
+      <div class="topbar">
+        <div class="topbar__brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <rect width="32" height="32" rx="9" fill="currentColor" />
+              <path
+                d="M7.5 21.5l5.2-6.3 3.9 3.1 7.4-8.6"
+                stroke="#fff"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <circle cx="24" cy="9.7" r="2" fill="#fff" />
             </svg>
           </span>
-          <span class="theme-toggle__dark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          <div class="brand-text">
+            <h1>金价看板</h1>
+            <p class="brand-sub">国际 · 上金所 · 金店零售</p>
+          </div>
+        </div>
+
+        <div class="topbar__status">
+          <p class="status" id="meta-bar" role="status">
+            <span class="status__row" id="meta-fetched">正在加载数据…</span>
+            <span class="status__row" id="meta-latest"></span>
+          </p>
+          <button type="button" id="refresh-btn" class="icon-btn">
+            <svg class="icon-btn__glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <path d="M21 3v6h-6" />
             </svg>
-          </span>
-          <span class="visually-hidden">切换深色主题</span>
-        </button>
+            <span class="icon-btn__text">刷新</span>
+          </button>
+          <button type="button" id="theme-toggle" class="icon-btn icon-btn--square" aria-label="切换深色主题">
+            <span class="theme-toggle__light" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+              </svg>
+            </span>
+            <span class="theme-toggle__dark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            </span>
+            <span class="visually-hidden">切换深色主题</span>
+          </button>
+        </div>
       </div>
+
+      <nav class="sectionnav" aria-label="页面内导航">
+        <a href="#summary" data-nav="summary">当前价格</a>
+        <a href="#charts" data-nav="charts">走势</a>
+        <a href="#table" data-nav="table">渠道对比</a>
+      </nav>
     </header>
 
-    <nav class="quick-nav" aria-label="页面内导航">
-      <a href="#summary">当前价格</a>
-      <a href="#table">渠道对比</a>
-      <a href="#charts">走势</a>
-    </nav>
-
     <main id="main">
-      <section class="panel" id="summary" aria-labelledby="summary-heading">
-        <h2 id="summary-heading" class="panel__title">当前价格</h2>
-        <div class="card-grid">
-          <article class="card" id="card-intl" data-accent="intl">
-            <h3 class="card__title">国际金价</h3>
-            <p class="price">
-              <span class="price__value" id="intl-price">—</span>
-              <span class="price__unit">美元/盎司</span>
+      <!-- ============ 当前价格 ============ -->
+      <section class="section" id="summary" aria-labelledby="summary-heading">
+        <h2 id="summary-heading" class="visually-hidden">当前价格</h2>
+        <div class="kpi-grid">
+          <article class="kpi kpi--hero" id="card-intl" data-accent="intl">
+            <header class="kpi__head">
+              <h3 class="kpi__title">国际金价</h3>
+              <span class="kpi__unit">美元/盎司</span>
+            </header>
+            <p class="kpi__price">
+              <span class="kpi__value" id="intl-price">—</span>
             </p>
-            <p class="price__meta" id="intl-meta"></p>
-            <p class="price__sub" id="intl-sub"></p>
+            <p class="kpi__meta" id="intl-meta"></p>
+            <p class="kpi__sub" id="intl-sub"></p>
           </article>
 
-          <article class="card" id="card-au9999" data-accent="au">
-            <h3 class="card__title">上金所 Au99.99</h3>
-            <p class="price">
-              <span class="price__value" id="au-price">—</span>
-              <span class="price__unit">元/克</span>
+          <article class="kpi" id="card-au9999" data-accent="au">
+            <header class="kpi__head">
+              <h3 class="kpi__title">上金所 Au99.99</h3>
+              <span class="kpi__unit">元/克</span>
+            </header>
+            <p class="kpi__price">
+              <span class="kpi__value" id="au-price">—</span>
             </p>
-            <p class="price__meta" id="au-meta"></p>
+            <p class="kpi__meta" id="au-meta"></p>
           </article>
 
-          <article class="card" id="card-brand-range" data-accent="brand">
-            <h3 class="card__title">主流品牌金价区间</h3>
-            <p class="price">
-              <span class="price__value" id="brand-range-value">—</span>
-              <span class="price__unit">元/克</span>
+          <article class="kpi" id="card-brand-range" data-accent="brand">
+            <header class="kpi__head">
+              <h3 class="kpi__title">主流品牌金价区间</h3>
+              <span class="kpi__unit">元/克</span>
+            </header>
+            <p class="kpi__price">
+              <span class="kpi__value" id="brand-range-value">—</span>
             </p>
-            <p class="price__meta" id="brand-range-meta"></p>
+            <p class="kpi__meta" id="brand-range-meta"></p>
           </article>
         </div>
       </section>
 
-      <section class="panel" id="table" aria-labelledby="table-heading">
-        <h2 id="table-heading" class="panel__title">金店与金条价格</h2>
+      <!-- ============ 走势 ============ -->
+      <section class="section" id="charts" aria-labelledby="charts-heading">
+        <div class="section-head">
+          <h2 id="charts-heading" class="section-title">走势</h2>
+          <p class="section-note">国际与国内各自单轴、单位不同，不做折算比较</p>
+        </div>
+
+        <details class="series-panel" id="series-panel">
+          <summary class="series-panel__summary">
+            <span class="series-panel__title">序列与渠道</span>
+            <span class="series-panel__count" id="series-panel-count"></span>
+            <span class="series-panel__chevron" aria-hidden="true"></span>
+          </summary>
+          <div class="series-panel__body">
+            <div class="series-panel__group">
+              <p class="field__label" id="series-group-label">参考序列</p>
+              <fieldset class="chips" id="series-chips" aria-labelledby="series-group-label">
+                <label class="chip" for="chip-intl-spot">
+                  <input type="checkbox" id="chip-intl-spot" name="series" value="intl.spot" checked />
+                  <span class="chip__dot" data-series="intl.spot" aria-hidden="true"></span>
+                  <span>伦敦金现</span>
+                </label>
+                <label class="chip" for="chip-intl-comex">
+                  <input type="checkbox" id="chip-intl-comex" name="series" value="intl.comex" checked />
+                  <span class="chip__dot" data-series="intl.comex" aria-hidden="true"></span>
+                  <span>COMEX 纽约黄金</span>
+                </label>
+                <label class="chip" for="chip-cn-au9999">
+                  <input type="checkbox" id="chip-cn-au9999" name="series" value="cn.au9999" checked />
+                  <span class="chip__dot" data-series="cn.au9999" aria-hidden="true"></span>
+                  <span>上金所 Au99.99</span>
+                </label>
+                <label class="chip" for="chip-cn-td">
+                  <input type="checkbox" id="chip-cn-td" name="series" value="cn.td" />
+                  <span class="chip__dot" data-series="cn.td" aria-hidden="true"></span>
+                  <span>黄金 T+D</span>
+                </label>
+                <label class="chip" for="chip-cn-shfeau">
+                  <input type="checkbox" id="chip-cn-shfeau" name="series" value="cn.shfeAu" />
+                  <span class="chip__dot" data-series="cn.shfeAu" aria-hidden="true"></span>
+                  <span>上期所 AU</span>
+                </label>
+                <label class="chip" for="chip-cn-au9995">
+                  <input type="checkbox" id="chip-cn-au9995" name="series" value="cn.au9995" />
+                  <span class="chip__dot" data-series="cn.au9995" aria-hidden="true"></span>
+                  <span>黄金 9995</span>
+                </label>
+              </fieldset>
+            </div>
+
+            <div class="series-panel__group">
+              <div class="series-panel__grouphead">
+                <p class="field__label" id="brand-group-label">金店品牌（可多选）</p>
+                <label class="field field--inline">
+                  <span class="visually-hidden">在品牌中搜索</span>
+                  <input type="search" id="brand-chip-search" placeholder="筛选品牌…" autocomplete="off" />
+                </label>
+              </div>
+              <fieldset class="chips chips--scroll" id="brand-chips" aria-labelledby="brand-group-label"></fieldset>
+              <p class="series-panel__empty" id="brand-chip-empty" hidden>没有匹配的品牌</p>
+            </div>
+          </div>
+        </details>
+
+        <div class="range-bar">
+          <fieldset class="segmented" id="range-tabs">
+            <legend class="field__label">时间区间</legend>
+            <label class="segmented__item" for="range-week">
+              <input type="radio" id="range-week" name="range" value="week" />
+              <span>近一周</span>
+            </label>
+            <label class="segmented__item" for="range-month">
+              <input type="radio" id="range-month" name="range" value="month" checked />
+              <span>近一月</span>
+            </label>
+            <label class="segmented__item" for="range-year">
+              <input type="radio" id="range-year" name="range" value="year" />
+              <span>近一年</span>
+            </label>
+            <label class="segmented__item" for="range-year3">
+              <input type="radio" id="range-year3" name="range" value="year3" />
+              <span>近三年</span>
+            </label>
+          </fieldset>
+          <p class="range-bar__hint">区间以数据最新报价日为锚点</p>
+        </div>
+
+        <div class="charts">
+          <figure class="chart-card">
+            <figcaption class="chart-card__caption">
+              <span class="chart-card__title" id="chart-intl-title">国际金价走势</span>
+              <span class="chart-card__unit">美元/盎司</span>
+            </figcaption>
+            <div class="chart-stats" id="chart-intl-stats" hidden></div>
+            <div class="legend" id="chart-intl-legend"></div>
+            <div
+              class="chart-wrap"
+              tabindex="0"
+              role="group"
+              aria-label="国际金价走势图，左右方向键逐日查看数值"
+            >
+              <svg id="chart-intl" role="img" aria-label="国际金价走势图" preserveAspectRatio="xMidYMid meet"></svg>
+              <div id="chart-intl-cursor" class="chart-cursor" aria-hidden="true" hidden></div>
+              <div id="chart-intl-tooltip" class="chart-tooltip" hidden></div>
+              <p id="chart-intl-empty" class="chart-empty" hidden></p>
+            </div>
+            <p class="chart-card__foot">圆点为各交易日收盘价，曲线为趋势连线；空心点为当日进行中</p>
+          </figure>
+
+          <figure class="chart-card">
+            <figcaption class="chart-card__caption">
+              <span class="chart-card__title" id="chart-domestic-title">国内与饰品金价走势</span>
+              <span class="chart-card__unit">元/克</span>
+            </figcaption>
+            <div class="chart-stats" id="chart-domestic-stats" hidden></div>
+            <div class="legend" id="chart-domestic-legend"></div>
+            <div
+              class="chart-wrap"
+              tabindex="0"
+              role="group"
+              aria-label="国内与饰品金价走势图，左右方向键逐日查看数值"
+            >
+              <svg id="chart-domestic" role="img" aria-label="国内与饰品金价走势图" preserveAspectRatio="xMidYMid meet"></svg>
+              <div id="chart-domestic-cursor" class="chart-cursor" aria-hidden="true" hidden></div>
+              <div id="chart-domestic-tooltip" class="chart-tooltip" hidden></div>
+              <p id="chart-domestic-empty" class="chart-empty" hidden></p>
+            </div>
+            <p class="chart-card__foot">同轴可直接读出品牌相对交易所基准的价差</p>
+          </figure>
+        </div>
+      </section>
+
+      <!-- ============ 渠道对比 ============ -->
+      <section class="section" id="table" aria-labelledby="table-heading">
+        <div class="section-head">
+          <h2 id="table-heading" class="section-title">渠道对比</h2>
+          <p class="section-note">零售饰品 / 投资金条 / 批发基准三档口径不可混比</p>
+        </div>
+
         <div class="table-toolbar">
-          <label class="field" for="brand-search">
+          <label class="field field--search" for="brand-search">
             <span class="field__label">搜索渠道</span>
             <input type="search" id="brand-search" name="brand-search" placeholder="输入名称或口径" autocomplete="off" />
           </label>
@@ -135,22 +303,23 @@
             </label>
           </fieldset>
         </div>
+
         <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="table-heading">
           <table class="brand-table" id="brand-table">
             <caption>
-              零售饰品、投资金条、批发基准三档口径不可混比；溢价为各渠道价格相对上金所 Au99.99 收盘价的差额（元/克）。勾选渠道名可加入下方走势图。
+              溢价为各渠道价格相对上金所 Au99.99 收盘价的差额（元/克），基准日就近取该渠道价格日当天或之前最近的一根。勾选渠道名可加入走势图。
             </caption>
             <thead>
               <tr>
                 <th scope="col">渠道</th>
                 <th scope="col">上游口径</th>
-                <th scope="col" aria-sort="none">
-                  <button type="button" class="sort-btn" data-sort="price">现价（元/克）</button>
+                <th scope="col" class="num" aria-sort="none">
+                  <button type="button" class="sort-btn" data-sort="price">现价<span class="sort-btn__unit">元/克</span></button>
                 </th>
-                <th scope="col" aria-sort="none">
+                <th scope="col" class="num" aria-sort="none">
                   <button type="button" class="sort-btn" data-sort="change">日涨跌</button>
                 </th>
-                <th scope="col" aria-sort="none">
+                <th scope="col" class="num" aria-sort="none">
                   <button type="button" class="sort-btn" data-sort="premium">较 Au99.99</button>
                 </th>
                 <th scope="col">数据日期</th>
@@ -161,124 +330,35 @@
         </div>
         <p class="chart-note" id="brand-table-note"></p>
       </section>
-
-      <section class="panel" aria-labelledby="filters-heading">
-        <h2 id="filters-heading" class="panel__title">筛选</h2>
-
-        <div class="filters">
-          <fieldset class="segmented" id="range-tabs">
-            <legend class="field__label">时间区间</legend>
-            <label class="segmented__item" for="range-week">
-              <input type="radio" id="range-week" name="range" value="week" />
-              <span>近一周</span>
-            </label>
-            <label class="segmented__item" for="range-month">
-              <input type="radio" id="range-month" name="range" value="month" checked />
-              <span>近一月</span>
-            </label>
-            <label class="segmented__item" for="range-year">
-              <input type="radio" id="range-year" name="range" value="year" />
-              <span>近一年</span>
-            </label>
-            <label class="segmented__item" for="range-year3">
-              <input type="radio" id="range-year3" name="range" value="year3" />
-              <span>近三年</span>
-            </label>
-          </fieldset>
-
-          <fieldset class="chips" id="series-chips">
-            <legend class="field__label">参考序列</legend>
-            <label class="chip" for="chip-intl-spot">
-              <input type="checkbox" id="chip-intl-spot" name="series" value="intl.spot" checked />
-              <span>伦敦金现</span>
-            </label>
-            <label class="chip" for="chip-intl-comex">
-              <input type="checkbox" id="chip-intl-comex" name="series" value="intl.comex" checked />
-              <span>COMEX 纽约黄金</span>
-            </label>
-            <label class="chip" for="chip-cn-au9999">
-              <input type="checkbox" id="chip-cn-au9999" name="series" value="cn.au9999" checked />
-              <span>上金所 Au99.99</span>
-            </label>
-            <label class="chip" for="chip-cn-td">
-              <input type="checkbox" id="chip-cn-td" name="series" value="cn.td" />
-              <span>黄金 T+D</span>
-            </label>
-            <label class="chip" for="chip-cn-shfeau">
-              <input type="checkbox" id="chip-cn-shfeau" name="series" value="cn.shfeAu" />
-              <span>上期所 AU</span>
-            </label>
-            <label class="chip" for="chip-cn-au9995">
-              <input type="checkbox" id="chip-cn-au9995" name="series" value="cn.au9995" />
-              <span>黄金 9995</span>
-            </label>
-          </fieldset>
-
-          <fieldset class="chips chips--scroll" id="brand-chips">
-            <legend class="field__label">金店品牌（可多选）</legend>
-          </fieldset>
-        </div>
-      </section>
-
-      <div class="charts" id="charts">
-        <figure class="chart-figure">
-          <figcaption class="chart-figure__caption">
-            <span id="chart-intl-title">国际金价走势</span>
-            <span class="chart-figure__hint">圆点为各交易日收盘价，曲线为趋势连线；空心点为当日进行中</span>
-          </figcaption>
-          <div class="chart-stats" id="chart-intl-stats" hidden></div>
-          <div
-            class="chart-wrap"
-            tabindex="0"
-            role="group"
-            aria-label="国际金价走势图，左右方向键逐日查看数值"
-          >
-            <svg id="chart-intl" role="img" aria-label="国际金价走势图" preserveAspectRatio="xMidYMid meet"></svg>
-            <div id="chart-intl-cursor" class="chart-cursor" aria-hidden="true" hidden></div>
-            <div id="chart-intl-tooltip" class="chart-tooltip" hidden></div>
-            <p id="chart-intl-empty" class="chart-empty" hidden></p>
-          </div>
-          <div class="legend" id="chart-intl-legend"></div>
-        </figure>
-
-        <figure class="chart-figure">
-          <figcaption class="chart-figure__caption">
-            <span id="chart-domestic-title">国内与饰品金价走势</span>
-            <span class="chart-figure__hint">同轴可直接读出品牌相对交易所基准的价差</span>
-          </figcaption>
-          <div class="chart-stats" id="chart-domestic-stats" hidden></div>
-          <div
-            class="chart-wrap"
-            tabindex="0"
-            role="group"
-            aria-label="国内与饰品金价走势图，左右方向键逐日查看数值"
-          >
-            <svg id="chart-domestic" role="img" aria-label="国内与饰品金价走势图" preserveAspectRatio="xMidYMid meet"></svg>
-            <div id="chart-domestic-cursor" class="chart-cursor" aria-hidden="true" hidden></div>
-            <div id="chart-domestic-tooltip" class="chart-tooltip" hidden></div>
-            <p id="chart-domestic-empty" class="chart-empty" hidden></p>
-          </div>
-          <div class="legend" id="chart-domestic-legend"></div>
-        </figure>
-      </div>
     </main>
 
     <footer class="footer">
-      <p>
-        数据来自公开数据源：<a href="https://quote.cngold.org/gjs/" rel="noreferrer noopener">金投网贵金属行情</a> ·
-        <a href="https://qt.gtimg.cn/q=hf_XAU,hf_GC" rel="noreferrer noopener">腾讯财经外盘期货</a>
-      </p>
-      <p>
-        国际金价为<strong>美元/盎司</strong>，上金所与金店为<strong>元/克</strong>，两者不做折算比较。渠道价为零售挂牌价，
-        <strong>非成交价</strong>；零售饰品、投资金条、批发基准三档口径不可混排。
-      </p>
-      <p class="footer__muted">
-        数据由 GitHub Actions 定时抓取并入库，页面读取仓库内快照；国际现货由浏览器实时补齐（页面可见时每分钟刷新一次）。
-      </p>
+      <div class="footer__cols">
+        <div>
+          <p class="footer__head">数据来源</p>
+          <p>
+            <a href="https://quote.cngold.org/gjs/" rel="noreferrer noopener">金投网贵金属行情</a> ·
+            <a href="https://qt.gtimg.cn/q=hf_XAU,hf_GC" rel="noreferrer noopener">腾讯财经外盘期货</a>
+          </p>
+        </div>
+        <div>
+          <p class="footer__head">口径约定</p>
+          <p>
+            国际金价为<strong>美元/盎司</strong>，上金所与金店为<strong>元/克</strong>，两者不做折算比较。
+            渠道价为零售挂牌价，<strong>非成交价</strong>；零售饰品、投资金条、批发基准三档口径不可混排。
+          </p>
+        </div>
+        <div>
+          <p class="footer__head">更新机制</p>
+          <p class="footer__muted">
+            数据由 GitHub Actions 定时抓取并入库，页面读取仓库内快照；国际现货由浏览器实时补齐（页面可见时每分钟刷新一次）。
+          </p>
+        </div>
+      </div>
     </footer>
 
     <p id="status-live" class="visually-hidden" role="status" aria-live="polite"></p>
 
-    <script type="module" src="./assets/app.js?v=20261204.1"></script>
+    <script type="module" src="./assets/app.js?v=20261205.1"></script>
   </body>
 </html>

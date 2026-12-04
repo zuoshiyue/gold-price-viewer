@@ -9,25 +9,25 @@
  * - 当日进行中的那一个点画成**空心圆**。
  */
 
-import { dateTime, buildSmoothPath } from './logic.js?v=20261204.1';
-import { SERIES } from '../scripts/lib/series.mjs?v=20261204.1';
+import { dateTime, buildSmoothPath } from './logic.js?v=20261205.1';
+import { SERIES } from '../scripts/lib/series.mjs?v=20261205.1';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** 品牌序列用的 12 色板：全部在浅色底与深色底上满足 ≥ 3:1 非文本对比度。 */
 const BRAND_PALETTE = [
-  '#b26a1f',
-  '#3d858f',
-  '#e61e96',
-  '#298e10',
-  '#9e5ae2',
-  '#da4a2b',
-  '#078d65',
-  '#93791a',
-  '#4775eb',
-  '#c920f3',
-  '#198f2c',
-  '#6d850f',
+  '#a0522d',
+  '#2f7d8c',
+  '#b14d84',
+  '#4a7c2e',
+  '#8a5fc8',
+  '#c1552a',
+  '#0f7a70',
+  '#8a6d1f',
+  '#4169b0',
+  '#b83f8e',
+  '#2f7d3a',
+  '#6d7a12',
 ];
 
 /** 线型轮转：多序列不只靠颜色区分。 */
@@ -35,15 +35,15 @@ const DASH_PATTERNS = [null, '7 4', '2 4', '10 4 2 4', '4 3', '12 5', '1 4', '6 
 
 /** 9 条关键序列的专用色（与品牌色板不重叠）。 */
 const KEY_COLORS = {
-  'intl.spot': '#ac6d39',
-  'intl.comex': '#1385ae',
-  'cn.au9999': '#dd3c7f',
-  'cn.td': '#478b3c',
-  'cn.shfeAu': '#8c63e3',
-  'cn.au9995': '#ed2e0c',
-  'brand.zdf': '#3a887e',
-  'brand.lfx': '#997633',
-  'brand.zss': '#437cd0',
+  'intl.spot': '#a8641a',
+  'intl.comex': '#1c6f92',
+  'cn.au9999': '#c2407a',
+  'cn.td': '#3f7d34',
+  'cn.shfeAu': '#7d5ac4',
+  'cn.au9995': '#c03a1c',
+  'brand.zdf': '#1c7568',
+  'brand.lfx': '#8a6209',
+  'brand.zss': '#3b6cb8',
 };
 
 /**
@@ -123,6 +123,20 @@ function collectDates(series) {
 }
 
 /**
+ * x 轴标签预算：画布越窄，能放下的标签越少。
+ *
+ * 375px 手机上画布只有 ~317px，固定 6 个 "26/11/03" 这样的标签会互相压字。
+ * 纯函数，便于在 node 里测。
+ */
+export function axisLabelBudget(width) {
+  if (!Number.isFinite(width) || width <= 0) return 3;
+  if (width < 300) return 3;
+  if (width < 470) return 4;
+  if (width < 700) return 5;
+  return 6;
+}
+
+/**
  * 计算坐标映射。
  * 输入：{ series, width, height, pad }
  * series 每项：{ id, points: [[date, value]], inProgressDate? }
@@ -185,7 +199,7 @@ export function buildScales({ series = [], width = 320, height = 260, pad } = {}
  * 生成图表绘制模型（纯函数，不碰 DOM，可在 node 里测）。
  * renderChart 只是把这份模型画到 SVG 上。
  */
-export function buildChartModel({ series = [], width = 320, height = 260 } = {}) {
+export function buildChartModel({ series = [], width = 320, height = 260, maxLabels = 6 } = {}) {
   const scales = buildScales({ series, width, height });
   const { plot, ticks } = scales;
 
@@ -205,7 +219,7 @@ export function buildChartModel({ series = [], width = 320, height = 260 } = {})
 
   // X 轴标签取**所有序列日期的并集**（不是第一条序列）
   const union = [...new Set(collectDates(series))].sort();
-  const xLabels = pickLabelIndices(union.length, 6).map((index) => {
+  const xLabels = pickLabelIndices(union.length, Math.max(2, maxLabels)).map((index) => {
     const date = union[index];
     return { x: scales.x(date), text: date.slice(2).replace(/-/g, '/') };
   });
@@ -239,13 +253,17 @@ function cssVar(name, fallback) {
   return value || fallback;
 }
 
-/** x 轴标签抽稀：最多 maxLabels 个。 */
+/**
+ * x 轴标签抽稀：最多 maxLabels 个。
+ *
+ * **均分**而不是按固定步长取点：步长取整会让末尾标签和前一个挨得很近，
+ * 窄屏上两个 "26/11/03" 直接压在一起。
+ */
 function pickLabelIndices(count, maxLabels) {
   if (count <= maxLabels) return Array.from({ length: count }, (_, i) => i);
-  const step = Math.ceil(count / maxLabels);
   const indices = [];
-  for (let i = 0; i < count; i += step) indices.push(i);
-  if (indices[indices.length - 1] !== count - 1) indices.push(count - 1);
+  const step = (count - 1) / (maxLabels - 1);
+  for (let i = 0; i < maxLabels; i += 1) indices.push(Math.round(i * step));
   return indices;
 }
 
@@ -258,7 +276,9 @@ export function renderChart(svg, options = {}) {
   if (typeof document === 'undefined' || !svg || typeof svg.replaceChildren !== 'function') return null;
 
   const { width = 320, height = 260, unit = '' } = options;
-  const model = buildChartModel(options);
+  // x 轴标签数量随宽度自适应：固定 6 个在 375px 上会互相压字
+  const maxLabels = axisLabelBudget(width);
+  const model = buildChartModel({ ...options, maxLabels });
   const { plot, scales } = model;
 
   svg.replaceChildren();

@@ -18,16 +18,16 @@ import {
   nearestByX,
   formatStamp,
   beijingDate,
-} from './logic.js?v=20261204.1';
-import { renderChart, SERIES_COLORS, SERIES_DASH } from './chart.js?v=20261204.1';
-import { SERIES, SERIES_BY_ID, SUMMARY_CARD_IDS, BASELINE_ID } from '../scripts/lib/series.mjs?v=20261204.1';
-import { pickBaseline } from '../scripts/lib/transform.mjs?v=20261204.1';
+} from './logic.js?v=20261205.1';
+import { renderChart, SERIES_COLORS, SERIES_DASH } from './chart.js?v=20261205.1';
+import { SERIES, SERIES_BY_ID, SUMMARY_CARD_IDS, BASELINE_ID } from '../scripts/lib/series.mjs?v=20261205.1';
+import { pickBaseline } from '../scripts/lib/transform.mjs?v=20261205.1';
 import {
   defaultState,
   selectTableRows,
   parseHashState,
   serializeHashState,
-} from './view-state.js?v=20261204.1';
+} from './view-state.js?v=20261205.1';
 
 const SNAPSHOT_URL = './data/gold-prices.json';
 const TENCENT_URL = 'https://qt.gtimg.cn/q=hf_XAU,hf_GC';
@@ -324,9 +324,22 @@ function escapeHtml(text) {
   })[ch]);
 }
 
+/**
+ * 写入文本并做一次轻微高亮。
+ * 实时价每分钟刷新一次，没有这层反馈用户根本看不出数字动过。
+ */
+function setText(id, text) {
+  const node = $(id);
+  if (!node || node.textContent === text) return;
+  node.textContent = text;
+  node.classList.remove('is-fresh');
+  void node.offsetWidth; // 强制回流，让入场动画能重播
+  node.classList.add('is-fresh');
+}
+
 function renderCards(view) {
   const intl = view.cards.intl ?? {};
-  $('intl-price').textContent = formatPrice(intl.price);
+  setText('intl-price', formatPrice(intl.price));
   const intlMeta = [];
   intlMeta.push(deltaMarkup(intl.change));
   if (Number.isFinite(intl.changePercent)) {
@@ -345,7 +358,7 @@ function renderCards(view) {
     : '';
 
   const au = view.cards.au9999 ?? {};
-  $('au-price').textContent = formatPrice(au.price);
+  setText('au-price', formatPrice(au.price));
   const auMeta = [deltaMarkup(au.change)];
   if (Number.isFinite(au.changePercent)) auMeta.push(formatPercent(au.changePercent));
   if (au.nightSession) auMeta.push('<span class="badge-night">夜盘</span>');
@@ -353,16 +366,17 @@ function renderCards(view) {
   $('au-meta').innerHTML = auMeta.filter(Boolean).join(' ');
 
   const range = view.cards.brandRange ?? {};
-  $('brand-range-value').textContent =
+  setText(
+    'brand-range-value',
     range.min === null || range.max === null
       ? '—'
-      : `${compactPrice(range.min)}–${compactPrice(range.max)}`;
+      : `${compactPrice(range.min)}–${compactPrice(range.max)}`,
+  );
   const brandMeta = [];
   if (Number.isFinite(range.medianPremium)) {
-    brandMeta.push(`较 Au99.99 中位溢价 ${formatPrice(range.medianPremium)} 元/克`);
+    brandMeta.push(`中位溢价 ${formatPrice(range.medianPremium)} 元/克`);
   }
-  brandMeta.push(`${range.count ?? 0} 家全国连锁零售品牌`);
-  if (range.baselineDate) brandMeta.push(`基准日 ${range.baselineDate}`);
+  brandMeta.push(`${range.count ?? 0} 家连锁品牌`);
   $('brand-range-meta').textContent = brandMeta.join(' · ');
 }
 
@@ -370,6 +384,17 @@ function renderTable(view, state) {
   const tbody = $('brand-tbody');
   const rows = selectTableRows(view.tableRows, state);
   const selectedBrands = new Set(state.selectedBrands);
+
+  // 溢价数据条按**口径分组内**的最大值缩放：三档口径互不比较，
+  // 否则批发基准（935）的条会比零售（1100）短，看起来像"更便宜"。
+  const groupMax = new Map();
+  const groupCount = new Map();
+  for (const row of rows) {
+    groupCount.set(row.scope, (groupCount.get(row.scope) ?? 0) + 1);
+    if (!Number.isFinite(row.premium)) continue;
+    const current = groupMax.get(row.scope) ?? -Infinity;
+    if (row.premium > current) groupMax.set(row.scope, row.premium);
+  }
 
   const parts = [];
   let lastScope = null;
@@ -380,6 +405,7 @@ function renderTable(view, state) {
       parts.push(
         `<tr class="brand-table__group"><td colspan="6">`
         + `<span class="brand-table__scope" data-scope="${escapeHtml(row.scope)}">${escapeHtml(label)}</span>`
+        + `<span class="brand-table__count">${groupCount.get(row.scope) ?? 0} 家</span>`
         + `</td></tr>`,
       );
     }
@@ -393,6 +419,21 @@ function renderTable(view, state) {
       ? `<span class="brand-table__pct">${formatPercent(row.changePercent)}</span>`
       : '';
 
+    const max = groupMax.get(row.scope);
+    const ratio = Number.isFinite(row.premium) && max > 0 ? row.premium / max : 0;
+    const barWidth = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+    const premiumCell =
+      row.premium === null
+        ? '<span class="premium-cell">—</span>'
+        : `<span class="premium-cell">`
+          + `<span class="premium-bar" aria-hidden="true"><span class="premium-bar__fill" style="--v:${barWidth}%"></span></span>`
+          + `<span>${formatPrice(row.premium)}</span>`
+          + `</span>`;
+
+    const dot = selectedBrands.has(row.id)
+      ? `<span class="row-toggle__dot" style="--dot-color:${SERIES_COLORS[row.id] ?? 'currentcolor'}"></span>`
+      : '';
+
     parts.push(
       `<tr>`
       + `<th scope="row">`
@@ -400,13 +441,14 @@ function renderTable(view, state) {
       + `<input type="checkbox" data-brand="${escapeHtml(row.id)}"${checked}`
       + ` aria-label="把${escapeHtml(row.label)}加入走势对比" />`
       + `<span class="row-toggle__name">${escapeHtml(row.label)}</span>`
+      + dot
       + `${row.stale ? ' <span class="badge-stale">数据陈旧</span>' : ''}`
       + `</label>`
       + `</th>`
       + `<td class="brand-table__field">${escapeHtml(row.field)}</td>`
-      + `<td>${formatPrice(row.price)}</td>`
+      + `<td class="brand-table__price">${formatPrice(row.price)}</td>`
       + `<td><span class="cell-pair">${deltaMarkup(row.change)}${percent}</span></td>`
-      + `<td>${row.premium === null ? '—' : formatPrice(row.premium)}${baseNote}</td>`
+      + `<td>${premiumCell}${baseNote}</td>`
       + `<td class="brand-table__note">${escapeHtml(row.asOf ?? '')}</td>`
       + `</tr>`,
     );
@@ -439,6 +481,7 @@ function renderBrandChips(state, onChange) {
       const input = box.querySelector(`input[value="${item.id}"]`);
       if (input) input.checked = state.selectedBrands.includes(item.id);
     }
+    applyBrandFilter();
     return;
   }
   box.innerHTML = '';
@@ -447,6 +490,7 @@ function renderBrandChips(state, onChange) {
     label.className = 'chip';
     label.htmlFor = `chip-${chip.id}`;
     label.innerHTML = `<input type="checkbox" id="chip-${chip.id}" name="brand" value="${chip.id}" />`
+      + `<span class="chip__dot" style="--dot-color:${SERIES_COLORS[chip.id] ?? 'currentcolor'}"></span>`
       + `<span>${chip.label}</span>`;
     const input = label.querySelector('input');
     input.checked = chip.checked;
@@ -454,40 +498,99 @@ function renderBrandChips(state, onChange) {
     box.append(label);
   }
   box.dataset.ready = '1';
+  applyBrandFilter();
 }
 
-/** 图例：色样 + 名称 + 该序列在当前区间的涨跌幅。 */
-function renderLegends(view) {
-  const fill = (boxId, series) => {
+/** 按品牌搜索框过滤 chips（34 个品牌直接铺开是一堵墙）。 */
+function applyBrandFilter() {
+  const box = $('brand-chips');
+  const input = $('brand-chip-search');
+  const empty = $('brand-chip-empty');
+  if (!box || !input) return;
+  const query = input.value.trim().toLowerCase();
+  let visible = 0;
+  for (const chip of box.querySelectorAll('.chip')) {
+    const hit = !query || chip.textContent.toLowerCase().includes(query);
+    chip.hidden = !hit;
+    if (hit) visible += 1;
+  }
+  if (empty) empty.hidden = visible > 0;
+}
+
+/** 序列面板标题上的已选计数。 */
+function renderSeriesPanel(state) {
+  const node = $('series-panel-count');
+  if (!node) return;
+  node.textContent = `已选 ${state.selectedSeries.length} 条参考序列 · ${state.selectedBrands.length} 家渠道`;
+}
+
+/**
+ * 图例：色样 + 名称 + 该序列在当前区间的涨跌幅。
+ *
+ * 图例项是**按钮**：点一下就把该序列移出 / 放回图表，
+ * 不必回到筛选面板再找一次 —— 这��是"看图 → 去掉干扰线 → 再加回来"的最高频动作。
+ */
+function renderLegends(view, state) {
+  const fill = (boxId, candidates, chartGroup) => {
     const box = $(boxId);
+    const active = new Map(view.charts[chartGroup].map((entry) => [entry.id, entry]));
     box.innerHTML = '';
-    for (const entry of series) {
-      const meta = SERIES_BY_ID.get(entry.id);
-      const stats = summarizeSeries(entry.points);
-      const item = document.createElement('span');
+
+    if (!candidates.length) {
+      const empty = document.createElement('span');
+      empty.className = 'legend__empty';
+      empty.textContent = '当前没有选中序列';
+      box.append(empty);
+    }
+
+    for (const candidate of candidates) {
+      const entry = active.get(candidate.id);
+      const selected = Boolean(entry);
+      const stats = entry ? summarizeSeries(entry.points) : null;
+
+      const item = document.createElement('button');
+      item.type = 'button';
       item.className = 'legend__item';
-      item.dataset.series = entry.id;
+      item.dataset.series = candidate.id;
+      item.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      item.title = selected ? '点击从图中移除' : '点击加入图表';
 
       const swatch = document.createElement('span');
       swatch.className = 'legend__swatch';
-      const dash = SERIES_DASH[entry.id];
+      const dash = SERIES_DASH[candidate.id];
       if (dash) swatch.dataset.dash = 'dashed';
-      swatch.style.color = SERIES_COLORS[entry.id] ?? 'currentcolor';
+      swatch.style.color = SERIES_COLORS[candidate.id] ?? 'currentcolor';
 
       const name = document.createElement('span');
       name.className = 'legend__name';
-      name.textContent = meta?.label ?? entry.id;
+      name.textContent = candidate.label;
 
       const change = document.createElement('span');
-      change.className = `legend__change delta delta--${deltaClass(stats?.change ?? null)}`;
-      change.textContent = stats ? formatPercent(stats.changePercent) : '—';
+      change.className = 'legend__change';
+      // 未选中的序列没有区间数据，留空即可；给固定宽度避免勾选切换时图例抖动
+      change.textContent = stats ? formatPercent(stats.changePercent) : '';
 
       item.append(swatch, name, change);
       box.append(item);
     }
+
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'legend__add';
+    add.dataset.action = 'open-series';
+    add.textContent = '＋ 选择序列';
+    box.append(add);
   };
-  fill('chart-intl-legend', view.charts.intl);
-  fill('chart-domestic-legend', view.charts.domestic);
+
+  // 国际图永远列出两条参考序列（勾没勾一眼可见）；
+  // 国内图列出四条交易所序列 + 当前已选中的品牌（34 个品牌全列出来是噪音）。
+  const intlCandidates = SERIES.filter((item) => item.group === 'intl');
+  const domesticCandidates = [
+    ...SERIES.filter((item) => item.group === 'cn'),
+    ...SERIES.filter((item) => item.group === 'brand' && state.selectedBrands.includes(item.id)),
+  ];
+  fill('chart-intl-legend', intlCandidates, 'intl');
+  fill('chart-domestic-legend', domesticCandidates, 'domestic');
 }
 
 /** 区间统计条：以第一条（主）序列为准，给出区间涨跌 / 最高 / 最低 / 数据点数。 */
@@ -524,13 +627,15 @@ function renderCharts(view) {
   renderChart($('chart-intl'), {
     series: view.charts.intl,
     width: intlWidth,
-    height: intlWidth < 480 ? 260 : 340,
+    // 高度必须与 styles.css 里 .chart-wrap 的 SVG 高度一致，
+    // 否则 viewBox 的宽高比和盒子对不上，图表会被 preserveAspectRatio 留白。
+    height: intlWidth < 760 ? 290 : 360,
     unit: '美元/盎司',
   });
   renderChart($('chart-domestic'), {
     series: view.charts.domestic,
     width: domesticWidth,
-    height: domesticWidth < 480 ? 260 : 340,
+    height: domesticWidth < 760 ? 290 : 360,
     unit: '元/克',
   });
 
@@ -785,7 +890,8 @@ function bootstrap() {
       render();
       syncUrl();
     });
-    renderLegends(view);
+    renderLegends(view, state);
+    renderSeriesPanel(state);
     renderCharts(view);
   };
 
@@ -890,6 +996,71 @@ function bootstrap() {
     renderTableOnly();
     syncUrl();
   });
+  $('brand-chip-search')?.addEventListener('input', applyBrandFilter);
+
+  // —— 图例：点击即切换序列在图表中的显隐（与 chips、表格行双向同步）——
+  const toggleSeries = (id) => {
+    const meta = SERIES_BY_ID.get(id);
+    const group = meta?.group;
+    if (group !== 'intl' && group !== 'cn' && group !== 'brand') return;
+    const target = group === 'brand' ? 'selectedBrands' : 'selectedSeries';
+    const set = new Set(state[target]);
+    const had = set.has(id);
+    if (had) set.delete(id);
+    else set.add(id);
+    state[target] = [...set];
+    render();
+    syncUrl();
+    announce(`${meta?.label ?? id} ${had ? '已移出图表' : '已加入图表'}`);
+  };
+
+  for (const legendId of ['chart-intl-legend', 'chart-domestic-legend']) {
+    const box = $(legendId);
+    if (!box) continue;
+    box.addEventListener('click', (event) => {
+      if (event.target.closest('[data-action="open-series"]')) {
+        const panel = $('series-panel');
+        if (!panel) return;
+        panel.open = true;
+        panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
+      const button = event.target.closest('button[data-series]');
+      if (!button) return;
+      toggleSeries(button.dataset.series);
+    });
+  }
+
+  // —— 区块导航：滚动时高亮当前区块 ——
+  const navLinks = [...document.querySelectorAll('.sectionnav a[data-nav]')];
+  const navSections = navLinks
+    .map((link) => document.getElementById(link.dataset.nav))
+    .filter(Boolean);
+  let navFrame = 0;
+  const updateNav = () => {
+    navFrame = 0;
+    if (!navSections.length) return;
+    const offset = 150;
+    let current = navSections[0];
+    for (const section of navSections) {
+      if (section.getBoundingClientRect().top - offset <= 0) current = section;
+    }
+    // 滚到底部时最后一个区块还没到视口顶，高亮它比高亮上一个更符合直觉
+    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4) {
+      current = navSections[navSections.length - 1];
+    }
+    for (const link of navLinks) {
+      if (link.dataset.nav === current.id) link.setAttribute('aria-current', 'true');
+      else link.removeAttribute('aria-current');
+    }
+  };
+  const scheduleNav = () => {
+    if (navFrame) return;
+    navFrame = window.requestAnimationFrame(updateNav);
+  };
+  window.addEventListener('scroll', scheduleNav, { passive: true });
+  window.addEventListener('resize', scheduleNav);
+  updateNav();
   $('refresh-btn').addEventListener('click', () => {
     announce('正在刷新…');
     refreshLive();
@@ -935,6 +1106,11 @@ function bootstrap() {
     if (document.visibilityState !== 'visible') return;
     if (Date.now() - lastLiveAt >= LIVE_INTERVAL_MS) refreshLive();
   });
+
+  // 参考序列 chip 的色点：颜色来自图表色板，勾选后能对上图里的线
+  for (const dot of document.querySelectorAll('.chip__dot[data-series]')) {
+    dot.style.setProperty('--dot-color', SERIES_COLORS[dot.dataset.series] ?? 'currentcolor');
+  }
 
   reload();
 }

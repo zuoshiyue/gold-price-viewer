@@ -1,96 +1,94 @@
 #!/usr/bin/env node
 /**
- * 金价看板设计 token 对比度校验（Auora Glass 金调版）：
- * 文本/非文本配对必须达到 WCAG 要求；玻璃卡按混合后的等效实色计算。
+ * 金价看板设计 token 对比度校验（v2 视觉系统）。
+ *
+ * 文本配对 ≥4.5:1，大文本（价格数字）≥3:1，非文本/图形（描边、序列色）≥3:1，
+ * 浅色与深色两套主题都必须达标。
  * 用法：node tools/check-contrast.mjs
  */
 
-/** 玻璃卡的等效实色：半透明玻璃叠在页面底色上的结果。 */
+/** 设计 token：必须与 assets/styles.css 里的 light-dark() 取值保持一致。 */
 const TOKENS = {
   light: {
-    bg: '#f5f1e7',
-    surface: '#fffdf7', // 卡片等效实色
-    glass: '#fdfaf2', // rgb(255 252 245 / 82%) 混在 #f5f1e7 上的等效实色
-    fg: '#2a2317',
-    fgMuted: '#5f5443',
-    outline: '#8a7d66',
-    outlineSoft: '#ddd3bf',
-    primary: '#8a5a00',
+    bg: '#f7f5f0',
+    surface: '#ffffff',
+    glass: '#ffffff', // 卡片等效实色（v2 起卡片是纯白实底，不再是半透明玻璃）
+    surfaceSunken: '#f2efe8',
+    fg: '#1f1b14',
+    fgMuted: '#635b4d',
+    outline: '#8d8472', // 可交互描边（hover / focus 可见的那一档）
+    outlineSoft: '#e4ded1',
+    primary: '#8a5a10',
     onPrimary: '#ffffff',
-    primaryContainer: '#f7e6c4',
-    onPrimaryContainer: '#4d3200',
-    up: '#b3231d',
-    upContainer: '#fbeae9',
+    primaryContainer: '#f6ead1',
+    onPrimaryContainer: '#5c3d06',
+    up: '#b3261e',
+    upContainer: '#fbe9e7',
     onUpContainer: '#8c1d18',
-    down: '#0e6e44',
-    downContainer: '#e2f4ea',
-    onDownContainer: '#0b5636',
-    flatContainer: '#efe9dc',
-    onFlatContainer: '#5f5443',
-    // 摘要卡渐变大字两端
-    accentIntl: '#ac6d39',
-    accentIntlLite: '#b36a09',
-    accentAu: '#dd3c7f',
-    accentAuLite: '#c44fa4',
-    accentBrand: '#997633',
-    accentBrandLite: '#917b08',
+    down: '#0c7350',
+    downContainer: '#e2f3ec',
+    onDownContainer: '#0a5a3e',
+    flatContainer: '#ece7db',
+    onFlatContainer: '#5d5648',
+    // 口径身份色（摘要卡价格数字）
+    accentIntl: '#a8641a',
+    accentAu: '#27608f',
+    accentBrand: '#71489b',
   },
   dark: {
-    bg: '#14110c',
-    surface: '#191510',
-    glass: '#201c15', // rgb(255 250 240 / 7%) 混在 #14110c 上的等效实色
-    fg: '#f0e9dc',
-    fgMuted: '#bdb2a0',
-    outline: '#9c8f77',
-    outlineSoft: '#2e2820',
-    primary: '#f0b64a',
-    onPrimary: '#2a1d00',
-    primaryContainer: '#3d2c0c',
-    onPrimaryContainer: '#f7dfae',
-    up: '#ff8a80',
-    upContainer: '#4a1d1a',
-    onUpContainer: '#ffd9d5',
-    down: '#74dcae',
-    downContainer: '#0e3d28',
-    onDownContainer: '#a9ebcb',
-    flatContainer: '#2a251c',
-    onFlatContainer: '#bdb2a0',
-    accentIntl: '#ac6d39',
-    accentIntlLite: '#b36a09',
-    accentAu: '#dd3c7f',
-    accentAuLite: '#c44fa4',
-    accentBrand: '#997633',
-    accentBrandLite: '#917b08',
+    bg: '#141210',
+    surface: '#1c1916',
+    glass: '#1c1916',
+    surfaceSunken: '#171512',
+    fg: '#f3eee5',
+    fgMuted: '#b5ac9c',
+    outline: '#8b8274',
+    outlineSoft: '#2f2a23',
+    primary: '#e6b45c',
+    onPrimary: '#241802',
+    primaryContainer: '#3a2d13',
+    onPrimaryContainer: '#f3dcae',
+    up: '#ff9086',
+    upContainer: '#46201c',
+    onUpContainer: '#ffd7d2',
+    down: '#5fd3a4',
+    downContainer: '#0f3a2a',
+    onDownContainer: '#a9ebd1',
+    flatContainer: '#2b2620',
+    onFlatContainer: '#b5ac9c',
+    accentIntl: '#dfa257',
+    accentAu: '#7bb2e8',
+    accentBrand: '#c09ae2',
   },
 };
 
 /** 9 条关键序列色（与 assets/chart.js 的 KEY_COLORS 一致） */
 const KEY_SERIES = {
-  '序列 intl.spot': '#ac6d39',
-  '序列 intl.comex': '#1385ae',
-  '序列 cn.au9999': '#dd3c7f',
-  '序列 cn.td': '#478b3c',
-  '序列 cn.shfeAu': '#8c63e3',
-  '序列 cn.au9995': '#ed2e0c',
-  '序列 brand.zdf': '#3a887e',
-  '序列 brand.lfx': '#997633',
-  '序列 brand.zss': '#437cd0',
+  '序列 intl.spot': '#a8641a',
+  '序列 intl.comex': '#1c6f92',
+  '序列 cn.au9999': '#c2407a',
+  '序列 cn.td': '#3f7d34',
+  '序列 cn.shfeAu': '#7d5ac4',
+  '序列 cn.au9995': '#c03a1c',
+  '序列 brand.zdf': '#1c7568',
+  '序列 brand.lfx': '#8a6209',
+  '序列 brand.zss': '#3b6cb8',
 };
 
 /** 12 色品牌板（与 assets/chart.js 的 BRAND_PALETTE 一致） */
 const BRAND_PALETTE = [
-  '#b26a1f',
-  '#3d858f',
-  '#e61e96',
-  '#298e10',
-  '#9e5ae2',
-  '#da4a2b',
-  '#078d65',
-  '#93791a',
-  '#4775eb',
-  '#c920f3',
-  '#198f2c',
-  '#6d850f',
+  '#a0522d',
+  '#2f7d8c',
+  '#b14d84',
+  '#4a7c2e',
+  '#8a5fc8',
+  '#c1552a',
+  '#0f7a70',
+  '#8a6d1f',
+  '#4169b0',
+  '#b83f8e',
+  '#2f7d3a',
+  '#6d7a12',
 ];
 
 /** 相对亮度 */
@@ -123,20 +121,18 @@ const TEXT_PAIRS = [
   ['持平 / flatContainer', 'onFlatContainer', 'flatContainer', 4.5],
 ];
 
-/** 价格大字是渐变文字：两端都按大文本（≥3:1）校验 */
+/** 价格大字是大文本：按大文本（≥3:1）校验 */
 const LARGE_PAIRS = [
-  ['价格渐变深端 国际', 'accentIntl', 'surface', 3],
-  ['价格渐变浅端 国际', 'accentIntlLite', 'surface', 3],
-  ['价格渐变深端 Au99.99', 'accentAu', 'surface', 3],
-  ['价格渐变浅端 Au99.99', 'accentAuLite', 'surface', 3],
-  ['价格渐变深端 品牌', 'accentBrand', 'surface', 3],
-  ['价格渐变浅端 品牌', 'accentBrandLite', 'surface', 3],
+  ['价格强调色 国际', 'accentIntl', 'surface', 3],
+  ['价格强调色 Au99.99', 'accentAu', 'surface', 3],
+  ['价格强调色 品牌', 'accentBrand', 'surface', 3],
 ];
 
 const NON_TEXT_PAIRS = [
   ['描边 outline / glass', 'outline', 'glass', 3],
   ['涨色线条 / glass', 'up', 'glass', 3],
   ['跌色线条 / glass', 'down', 'glass', 3],
+  ['溢价数据条 / sunken', 'primary', 'surfaceSunken', 3],
 ];
 
 /** 序列色（图表线与图例）：与背景 ≥3:1 */

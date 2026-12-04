@@ -19,12 +19,12 @@ test('文本类配对至少 4.5:1，非文本/图形类至少 3:1', () => {
   }
 });
 
-test('覆盖正文、弱化文本、涨跌、徽标、序列色与渐变大字', () => {
+test('覆盖正文、弱化文本、涨跌、徽标、序列色与价格强调色', () => {
   const labels = [...PAIRS.text, ...PAIRS.large, ...PAIRS.nonText].map((p) => p[0]);
   const joined = labels.join(' | ');
   for (const needle of [
     '正文', '次要文本', '涨(up)', '跌(down)', '持平',
-    '价格渐变深端', '价格渐变浅端',
+    '价格强调色 国际', '价格强调色 Au99.99', '价格强调色 品牌',
     '序列 intl.spot', '序列 cn.au9999', '序列 brand.zdf',
     '品牌板 1', '品牌板 12',
   ]) {

@@ -38,11 +38,12 @@ test('标题 balance、正文 pretty', () => {
   assert.match(CSS, /text-wrap:\s*pretty/);
 });
 
-test('渐变文字用 background-image 长属性 + background-clip + transparent，且不用 background 简写', () => {
-  assert.match(CSS, /background-image:\s*linear-gradient\(/);
-  assert.match(CSS, /background-clip:\s*text/);
-  assert.match(CSS, /-webkit-background-clip:\s*text/);
-  assert.doesNotMatch(CSS, /background:\s*linear-gradient\([^)]*\)[\s\S]{0,120}?background-clip:\s*text/);
+test('价格数字不用渐变文字：实色对比度可单独校验，浅色底上也更清楚', () => {
+  const start = CSS.indexOf('.kpi__value');
+  const block = CSS.slice(start, CSS.indexOf('.kpi__meta'));
+  assert.ok(start >= 0, 'CSS 里应有 .kpi__value');
+  assert.doesNotMatch(block, /background-clip:\s*text/);
+  assert.match(block, /color:\s*var\(--kpi-accent/);
 });
 
 test('涨跌徽标用 contrast-color() 且有实色回退', () => {
