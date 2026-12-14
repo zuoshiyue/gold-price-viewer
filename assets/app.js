@@ -18,16 +18,17 @@ import {
   nearestByX,
   formatStamp,
   beijingDate,
-} from './logic.js?v=20261205.1';
-import { renderChart, SERIES_COLORS, SERIES_DASH } from './chart.js?v=20261205.1';
-import { SERIES, SERIES_BY_ID, SUMMARY_CARD_IDS, BASELINE_ID } from '../scripts/lib/series.mjs?v=20261205.1';
-import { pickBaseline } from '../scripts/lib/transform.mjs?v=20261205.1';
+  describeFreshness,
+} from './logic.js?v=20261214.1';
+import { renderChart, SERIES_COLORS, SERIES_DASH } from './chart.js?v=20261214.1';
+import { SERIES, SERIES_BY_ID, SUMMARY_CARD_IDS, BASELINE_ID } from '../scripts/lib/series.mjs?v=20261214.1';
+import { pickBaseline } from '../scripts/lib/transform.mjs?v=20261214.1';
 import {
   defaultState,
   selectTableRows,
   parseHashState,
   serializeHashState,
-} from './view-state.js?v=20261205.1';
+} from './view-state.js?v=20261214.1';
 
 const SNAPSHOT_URL = './data/gold-prices.json';
 const TENCENT_URL = 'https://qt.gtimg.cn/q=hf_XAU,hf_GC';
@@ -868,19 +869,38 @@ function bootstrap() {
     window.history.replaceState(null, '', target);
   };
 
+  /**
+   * 顶部数据说明：国际现货实时的部分标「实时」，其余标快照时间与落后多久。
+   */
+  function updateMetaBar(view) {
+    if (!snapshot) return;
+    const freshness = describeFreshness({
+      snapshotAt: snapshot.meta?.generatedAt,
+      liveAt,
+      now: Date.now(),
+    });
+    $('meta-fetched').textContent = freshness.text;
+    const metaBar = $('meta-bar');
+    if (!metaBar) return;
+    if (liveAt) {
+      // 有实时数据时用新鲜度状态：快照也过期就标 stale，否则标 live
+      metaBar.dataset.state = freshness.state;
+    } else {
+      const stale = view ? (view.fetchStale || view.dataStale) : false;
+      metaBar.dataset.state = stale ? 'stale' : 'ok';
+    }
+  }
+
   const render = () => {
     if (!snapshot) return;
     view = deriveView(snapshot, state);
 
-    $('meta-fetched').textContent = `抓取于 ${formatStamp(snapshot.meta.generatedAt)}`;
+    updateMetaBar(view);
     // 夜盘归属下一个交易日，数据日期可能比"当天"晚一天 —— 标出来免得看着像未来日期
     const night = view.anchorDate && view.anchorDate > beijingDate(new Date());
     $('meta-latest').innerHTML = night
       ? `最新报价 ${view.anchorDate} <span class="badge-night">夜盘</span>`
       : `最新报价 ${view.anchorDate ?? '—'}`;
-    const metaBar = $('meta-bar');
-    metaBar.dataset.state = view.fetchStale || view.dataStale ? 'stale' : 'ok';
-
     renderCards(view);
     renderTable(view, state);
     renderBrandChips(state, () => {
@@ -918,6 +938,7 @@ function bootstrap() {
 
   let liveInFlight = false;
   let lastLiveAt = 0;
+  let liveAt = null;
 
   const refreshLive = async () => {
     if (!snapshot || liveInFlight) return;
@@ -930,7 +951,9 @@ function bootstrap() {
       const live = await fetchTencentLive();
       view = applyLiveUpdate(view, live);
       lastLiveAt = Date.now();
+      liveAt = new Date().toISOString();
       renderCards(view);
+      updateMetaBar(view);
       announce('国际现货已更新为实时价');
     } catch {
       announce(`数据源暂不可用，当前显示 ${formatStamp(snapshot.meta.generatedAt)} 的快照`);

@@ -249,3 +249,59 @@ export function formatStamp(value) {
   if (Number.isNaN(stamp)) return '—';
   return new Date(stamp + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ');
 }
+
+/**
+ * 把 ISO 时间戳格式化成北京时间「MM-DD HH:MM」。
+ */
+export function formatBeijingStamp(value) {
+  if (!value) return '未知';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type) => parts.find((p) => p.type === type)?.value ?? '';
+  return get('month') + '-' + get('day') + ' ' + get('hour') + ':' + get('minute');
+}
+
+/** 「3 小时前」这类相对时间；无法解析时返回空串。 */
+export function ageText(value, now = Date.now()) {
+  const t = Date.parse(value);
+  if (!Number.isFinite(t)) return '';
+  const minutes = Math.floor(Math.max(0, now - t) / 60000);
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return minutes + ' 分钟前';
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + ' 小时前';
+  return Math.floor(hours / 24) + ' 天前';
+}
+
+/**
+ * 数据新鲜度说明：国际现货走腾讯行情可实时补齐，其余（上金所 / 金店零售 / 日K）
+ * 只能靠 CI 快照 —— 分开标注，别让人误以为整站数据都旧了。
+ *
+ * @param {{snapshotAt?: string, liveAt?: string|null, now?: number}} input
+ * @returns {{text: string, state: 'ok'|'stale'|'live'}}
+ */
+export function describeFreshness({ snapshotAt, liveAt = null, now = new Date() } = {}) {
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const nowMs = nowDate.getTime();
+  const snapStamp = formatBeijingStamp(snapshotAt);
+  const age = ageText(snapshotAt, nowMs);
+  if (liveAt) {
+    return {
+      text: '国际现货实时 ' + formatBeijingStamp(liveAt) + ' · 其余快照 ' + snapStamp + (age ? '（' + age + '）' : ''),
+      // 快照本身也过期时不给绿字：实时部分准，但其余部分该提醒还是提醒
+      state: isStale(snapshotAt, nowDate, STALE_HOURS) ? 'stale' : 'live',
+    };
+  }
+  return {
+    text: '抓取于 ' + snapStamp + (age ? '（' + age + '）' : ''),
+    state: isStale(snapshotAt, nowDate, STALE_HOURS) ? 'stale' : 'ok',
+  };
+}
