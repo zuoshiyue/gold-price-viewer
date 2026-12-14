@@ -1,7 +1,7 @@
 # 金价看板
 
 国际金价（伦敦金现 / COMEX 纽约黄金）、上金所 Au99.99 与 34 家金店渠道金价的静态看板。
-GitHub Actions 每 2 小时抓取一次上游数据并提交快照，GitHub Pages 托管页面。
+GitHub Actions 常驻调度每 15 分钟抓取一次上游数据并提交快照，GitHub Pages 托管页面。
 
 🔗 <https://zuoshiyue.github.io/gold-price-viewer/>
 
@@ -69,15 +69,19 @@ python3 -m http.server 4173                    # 或任意静态服务器（ES M
   这一步**不能**由工作流自动完成 —— Actions 的 `GITHUB_TOKEN` 无权创建 Pages 站点
   （`configure-pages` 的 `enablement: true` 会报 `Resource not accessible by integration`）。
 - **之后**：push 到 `main` 自动触发「Update Data & Deploy」：抓数据 → 提交快照 → 部署 Pages。
-  定时任务为每 2 小时（UTC 20 分）。
+- **常驻调度**：`.github/workflows/keepalive.yml` 每 15 分钟用 `workflow_dispatch` 触发一次上面的工作流；
+  它在运行期间接力唤醒自己（单次最长 5.5 小时、连续维持 20 小时），`schedule`（cron `7 */5 * * *`）只负责重新点着这条链路。
 
 ## keepalive
 
-公开仓库 60 天无活动会静默停用 `schedule` 触发器。数据停更时手动跑一次：
+公开仓库 60 天无活动会静默停用 `schedule` 触发器 —— `keepalive.yml` 的自接力链路能兜住这类停摆，
+数据仍停更时手动跑一次即可：
 
 ```bash
-gh workflow run deploy.yml
+gh workflow run keepalive.yml --repo zuoshiyue/gold-price-viewer
 ```
+
+页面右上角的「立即更新 ↗」按钮也会跳到同一条手动触发入口。
 
 ## 数据源
 
