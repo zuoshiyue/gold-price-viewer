@@ -1,27 +1,28 @@
 #!/usr/bin/env node
 /**
- * 金价看板设计 token 对比度校验（v2 视觉系统）。
+ * 金价看板设计 token 对比度校验（家规 House Style v1）。
  *
  * 文本配对 ≥4.5:1，大文本（价格数字）≥3:1，非文本/图形（描边、序列色）≥3:1，
  * 浅色与深色两套主题都必须达标。
  * 用法：node tools/check-contrast.mjs
  */
 
-/** 设计 token：必须与 assets/styles.css 里的 light-dark() 取值保持一致。 */
+/** 设计 token：必须与 assets/styles.css 里的取值保持一致（家规 House Style v1）。
+ *  外壳（底/面板/文字/描边/强调）用家规配色；涨跌红绿与口径身份色保留本仓库身份色。 */
 const TOKENS = {
   light: {
-    bg: '#f7f5f0',
+    bg: '#f4f6fb',
     surface: '#ffffff',
-    glass: '#ffffff', // 卡片等效实色（v2 起卡片是纯白实底，不再是半透明玻璃）
-    surfaceSunken: '#f2efe8',
-    fg: '#1f1b14',
-    fgMuted: '#635b4d',
-    outline: '#8d8472', // 可交互描边（hover / focus 可见的那一档）
-    outlineSoft: '#e4ded1',
-    primary: '#8a5a10',
+    glass: '#ffffff', // 卡片等效实色（玻璃面板叠在浅底上的近似值）
+    surfaceSunken: '#eef1f8',
+    fg: '#101828',
+    fgMuted: '#5a6478',
+    outline: '#5a6478', // 可交互描边（--outline-strong = --dim）
+    outlineSoft: '#eef1f8',
+    primary: '#4b56c9', // --accent-text：作文字用的强调色
     onPrimary: '#ffffff',
-    primaryContainer: '#f6ead1',
-    onPrimaryContainer: '#5c3d06',
+    primaryContainer: '#eef0fe', // rgba(124,140,255,.14) 叠在白底上的等效实色
+    onPrimaryContainer: '#3d47a8',
     up: '#b3261e',
     upContainer: '#fbe9e7',
     onUpContainer: '#8c1d18',
@@ -36,18 +37,18 @@ const TOKENS = {
     accentBrand: '#71489b',
   },
   dark: {
-    bg: '#141210',
-    surface: '#1c1916',
-    glass: '#1c1916',
-    surfaceSunken: '#171512',
-    fg: '#f3eee5',
-    fgMuted: '#b5ac9c',
-    outline: '#8b8274',
-    outlineSoft: '#2f2a23',
-    primary: '#e6b45c',
-    onPrimary: '#241802',
-    primaryContainer: '#3a2d13',
-    onPrimaryContainer: '#f3dcae',
+    bg: '#07090f',
+    surface: '#12141a',
+    glass: '#12141a',
+    surfaceSunken: '#0b0f1a',
+    fg: '#e9edf7',
+    fgMuted: '#9aa5bb',
+    outline: '#9aa5bb', // 可交互描边（--outline-strong = --dim）
+    outlineSoft: '#161a24',
+    primary: '#a9b5ff', // --accent-text
+    onPrimary: '#0b1020',
+    primaryContainer: '#252a43', // rgba(124,140,255,.18) 叠在深底上的等效实色
+    onPrimaryContainer: '#a9b5ff',
     up: '#ff9086',
     upContainer: '#46201c',
     onUpContainer: '#ffd7d2',
