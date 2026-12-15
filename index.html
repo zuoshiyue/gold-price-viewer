@@ -1,27 +1,35 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <script>
-      // 仅用于避免主题闪烁：把用户偏好写回 meta，CSS 通过 :root:has(...) 读取。
-      // 必须是内联、非 module、无 defer —— module 脚本是延迟执行的，来不及防闪烁。
-      try {
-        var stored = localStorage.getItem('gold-price-viewer:color-scheme');
-        if (stored === 'light' || stored === 'dark') {
-          document.querySelector('meta[name="color-scheme"]').content = stored;
+      // 防闪白：必须内联、非 module、无 defer —— module 脚本是延迟执行的，来不及挡首帧。
+      // 主题落到 html[data-theme]，CSS 只认 data-theme；meta 仅供原生控件跟随。
+      (function () {
+        try {
+          var stored = localStorage.getItem('gold-price-viewer:color-scheme');
+          var theme =
+            stored === 'light' || stored === 'dark'
+              ? stored
+              : window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark';
+          document.documentElement.setAttribute('data-theme', theme);
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) meta.content = theme;
+        } catch (e) {
+          /* 隐私模式或禁用存储时忽略，主题仍跟随系统 */
         }
-      } catch (e) {
-        /* 隐私模式或禁用存储时忽略，主题仍跟随系统 */
-      }
+      })();
     </script>
     <meta
       name="description"
       content="国际金价（伦敦金现、COMEX 纽约黄金）、上金所 Au99.99 / 黄金 T+D，以及 34 家金店渠道的足金与饰品金价，含较交易所基准的溢价对比。"
     />
-    <meta name="theme-color" content="#f7f5f0" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#07090f" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="金价看板 · 国际金价 / 上金所 / 金店金价与走势" />
     <meta
@@ -32,67 +40,61 @@
     <meta name="twitter:card" content="summary" />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23a9761b'/%3E%3Cpath d='M8 21l5-6 4 3 7-8' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c8cff'/%3E%3Cpath d='M8 21l5-6 4 3 7-8' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
     />
     <title>金价看板 · 国际金价 / 上金所 / 金店金价与走势</title>
-    <link rel="stylesheet" href="./assets/styles.css?v=20261214.1" />
+    <link rel="stylesheet" href="./assets/styles.css?v=20261215.1" />
   </head>
   <body>
     <a class="skip-link" href="#main">跳到主内容</a>
 
-    <header class="site-header">
-      <div class="topbar">
-        <div class="topbar__brand">
+    <!-- 背景层：三个光斑 + 颗粒，内容层 z-index:2 -->
+    <div class="bg-fx" aria-hidden="true">
+      <span class="orb orb-a"></span>
+      <span class="orb orb-b"></span>
+      <span class="orb orb-c"></span>
+      <span class="grain"></span>
+    </div>
+
+    <header class="topbar">
+      <div class="wrap topbar-inner">
+        <a class="brand" href="./" aria-label="金价看板 首页">
           <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none">
-              <rect width="32" height="32" rx="9" fill="currentColor" />
-              <path
-                d="M7.5 21.5l5.2-6.3 3.9 3.1 7.4-8.6"
-                stroke="#fff"
-                stroke-width="2.4"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-              <circle cx="24" cy="9.7" r="2" fill="#fff" />
+            <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6.4 22.6l5.7-7 4.3 3.4 8.2-9.6" />
+              <circle cx="24.6" cy="9.4" r="1.9" fill="currentColor" stroke="none" />
             </svg>
           </span>
-          <div class="brand-text">
-            <h1>金价看板</h1>
-            <p class="brand-sub">国际 · 上金所 · 金店零售</p>
-          </div>
-        </div>
+          <span class="brand-text"><b>金价看板</b><i>Gold Price Viewer</i></span>
+        </a>
 
-        <div class="topbar__status">
+        <div class="topbar-actions">
           <p class="status" id="meta-bar" role="status">
             <span class="status__row" id="meta-fetched">正在加载数据…</span>
             <span class="status__row" id="meta-latest"></span>
           </p>
-          <button type="button" id="refresh-btn" class="icon-btn">
-            <svg class="icon-btn__glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-              <path d="M21 3v6h-6" />
-            </svg>
-            <span class="icon-btn__text">刷新</span>
+          <button type="button" id="refresh-btn" class="icon-btn icon-btn--wide">
+            <span>刷新</span>
           </button>
-          <a class="status__action" href="https://github.com/zuoshiyue/gold-price-viewer/actions/workflows/deploy.yml" target="_blank" rel="noopener">立即更新 ↗</a>
-          <button type="button" id="theme-toggle" class="icon-btn icon-btn--square" aria-label="切换深色主题">
-            <span class="theme-toggle__light" aria-hidden="true">
+          <a class="ghost-btn" href="https://zuoshiyue.github.io/" target="_blank" rel="noopener">服务总台 ↗</a>
+          <button type="button" id="theme-toggle" class="icon-btn" title="切换主题" aria-label="切换主题">
+            <span class="icon-moon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            </span>
+            <span class="icon-sun" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="4" />
                 <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
               </svg>
             </span>
-            <span class="theme-toggle__dark" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-              </svg>
-            </span>
-            <span class="visually-hidden">切换深色主题</span>
+            <span class="visually-hidden">切换主题</span>
           </button>
         </div>
       </div>
 
-      <nav class="sectionnav" aria-label="页面内导航">
+      <nav class="sectionnav wrap" aria-label="页面内导航">
         <a href="#summary" data-nav="summary">当前价格</a>
         <a href="#charts" data-nav="charts">走势</a>
         <a href="#table" data-nav="table">渠道对比</a>
@@ -100,11 +102,13 @@
     </header>
 
     <main id="main">
+      <h1 class="visually-hidden">金价看板 · 国际金价 / 上金所 / 金店金价与走势</h1>
+
       <!-- ============ 当前价格 ============ -->
       <section class="section" id="summary" aria-labelledby="summary-heading">
         <h2 id="summary-heading" class="visually-hidden">当前价格</h2>
         <div class="kpi-grid">
-          <article class="kpi kpi--hero" id="card-intl" data-accent="intl">
+          <article class="card kpi kpi--hero" id="card-intl" data-accent="intl">
             <header class="kpi__head">
               <h3 class="kpi__title">国际金价</h3>
               <span class="kpi__unit">美元/盎司</span>
@@ -116,7 +120,7 @@
             <p class="kpi__sub" id="intl-sub"></p>
           </article>
 
-          <article class="kpi" id="card-au9999" data-accent="au">
+          <article class="card kpi" id="card-au9999" data-accent="au">
             <header class="kpi__head">
               <h3 class="kpi__title">上金所 Au99.99</h3>
               <span class="kpi__unit">元/克</span>
@@ -127,7 +131,7 @@
             <p class="kpi__meta" id="au-meta"></p>
           </article>
 
-          <article class="kpi" id="card-brand-range" data-accent="brand">
+          <article class="card kpi" id="card-brand-range" data-accent="brand">
             <header class="kpi__head">
               <h3 class="kpi__title">主流品牌金价区间</h3>
               <span class="kpi__unit">元/克</span>
@@ -143,8 +147,8 @@
       <!-- ============ 走势 ============ -->
       <section class="section" id="charts" aria-labelledby="charts-heading">
         <div class="section-head">
-          <h2 id="charts-heading" class="section-title">走势</h2>
-          <p class="section-note">国际与国内各自单轴、单位不同，不做折算比较</p>
+          <h2 id="charts-heading" class="sec-title"><span class="sec-bar"></span>走势</h2>
+          <p class="sec-note">国际与国内各自单轴、单位不同，不做折算比较</p>
         </div>
 
         <details class="series-panel" id="series-panel">
@@ -228,7 +232,7 @@
         </div>
 
         <div class="charts">
-          <figure class="chart-card">
+          <figure class="card chart-card">
             <figcaption class="chart-card__caption">
               <span class="chart-card__title" id="chart-intl-title">国际金价走势</span>
               <span class="chart-card__unit">美元/盎司</span>
@@ -249,7 +253,7 @@
             <p class="chart-card__foot">圆点为各交易日收盘价，曲线为趋势连线；空心点为当日进行中</p>
           </figure>
 
-          <figure class="chart-card">
+          <figure class="card chart-card">
             <figcaption class="chart-card__caption">
               <span class="chart-card__title" id="chart-domestic-title">国内与饰品金价走势</span>
               <span class="chart-card__unit">元/克</span>
@@ -275,8 +279,8 @@
       <!-- ============ 渠道对比 ============ -->
       <section class="section" id="table" aria-labelledby="table-heading">
         <div class="section-head">
-          <h2 id="table-heading" class="section-title">渠道对比</h2>
-          <p class="section-note">零售饰品 / 投资金条 / 批发基准三档口径不可混比</p>
+          <h2 id="table-heading" class="sec-title"><span class="sec-bar"></span>渠道对比</h2>
+          <p class="sec-note">零售饰品 / 投资金条 / 批发基准三档口径不可混比</p>
         </div>
 
         <div class="table-toolbar">
@@ -305,7 +309,7 @@
           </fieldset>
         </div>
 
-        <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="table-heading">
+        <div class="card table-wrapper" tabindex="0" role="region" aria-labelledby="table-heading">
           <table class="brand-table" id="brand-table">
             <caption>
               溢价为各渠道价格相对上金所 Au99.99 收盘价的差额（元/克），基准日就近取该渠道价格日当天或之前最近的一根。勾选渠道名可加入走势图。
@@ -333,33 +337,28 @@
       </section>
     </main>
 
-    <footer class="footer">
-      <div class="footer__cols">
+    <footer class="site-foot wrap">
+      <div class="foot-grid">
         <div>
-          <p class="footer__head">数据来源</p>
-          <p>
-            <a href="https://quote.cngold.org/gjs/" rel="noreferrer noopener">金投网贵金属行情</a> ·
-            <a href="https://qt.gtimg.cn/q=hf_XAU,hf_GC" rel="noreferrer noopener">腾讯财经外盘期货</a>
+          <p class="foot-title">金价看板 · Gold Price Viewer</p>
+          <p class="foot-desc">
+            数据来源：金投网贵金属行情、腾讯财经外盘期货。由 GitHub Actions 定时抓取并入库，页面读取仓库内快照；国际现货由浏览器实时补齐（页面可见时每分钟刷新一次）。
+          </p>
+          <p class="foot-desc">
+            口径约定：国际金价为<strong>美元/盎司</strong>，上金所与金店为<strong>元/克</strong>，两者不做折算比较。渠道价为零售挂牌价，<strong>非成交价</strong>；零售饰品、投资金条、批发基准三档口径不可混排。
           </p>
         </div>
-        <div>
-          <p class="footer__head">口径约定</p>
-          <p>
-            国际金价为<strong>美元/盎司</strong>，上金所与金店为<strong>元/克</strong>，两者不做折算比较。
-            渠道价为零售挂牌价，<strong>非成交价</strong>；零售饰品、投资金条、批发基准三档口径不可混排。
-          </p>
-        </div>
-        <div>
-          <p class="footer__head">更新机制</p>
-          <p class="footer__muted">
-            数据由 GitHub Actions 定时抓取并入库，页面读取仓库内快照；国际现货由浏览器实时补齐（页面可见时每分钟刷新一次）。
-          </p>
-        </div>
+        <ul class="foot-links">
+          <li><a href="https://github.com/zuoshiyue/gold-price-viewer" target="_blank" rel="noopener">GitHub 仓库 ↗</a></li>
+          <li><a href="https://github.com/zuoshiyue/gold-price-viewer/actions/workflows/deploy.yml" target="_blank" rel="noopener">立即更新 ↗</a></li>
+          <li><a href="https://zuoshiyue.github.io/" target="_blank" rel="noopener">服务总台 ↗</a></li>
+          <li><a href="https://quote.cngold.org/gjs/" target="_blank" rel="noopener">金投网贵金属行情 ↗</a></li>
+        </ul>
       </div>
     </footer>
 
     <p id="status-live" class="visually-hidden" role="status" aria-live="polite"></p>
 
-    <script type="module" src="./assets/app.js?v=20261214.1"></script>
+    <script type="module" src="./assets/app.js?v=20261215.1"></script>
   </body>
 </html>
