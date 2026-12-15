@@ -19,16 +19,16 @@ import {
   formatStamp,
   beijingDate,
   describeFreshness,
-} from './logic.js?v=20261214.1';
-import { renderChart, SERIES_COLORS, SERIES_DASH } from './chart.js?v=20261214.1';
-import { SERIES, SERIES_BY_ID, SUMMARY_CARD_IDS, BASELINE_ID } from '../scripts/lib/series.mjs?v=20261214.1';
-import { pickBaseline } from '../scripts/lib/transform.mjs?v=20261214.1';
+} from './logic.js?v=20261215.1';
+import { renderChart, SERIES_COLORS, SERIES_DASH } from './chart.js?v=20261215.1';
+import { SERIES, SERIES_BY_ID, SUMMARY_CARD_IDS, BASELINE_ID } from '../scripts/lib/series.mjs?v=20261215.1';
+import { pickBaseline } from '../scripts/lib/transform.mjs?v=20261215.1';
 import {
   defaultState,
   selectTableRows,
   parseHashState,
   serializeHashState,
-} from './view-state.js?v=20261214.1';
+} from './view-state.js?v=20261215.1';
 
 const SNAPSHOT_URL = './data/gold-prices.json';
 const TENCENT_URL = 'https://qt.gtimg.cn/q=hf_XAU,hf_GC';
@@ -778,27 +778,31 @@ function bindTooltip(chartId, cursorId, tooltipId, viewRef, announce) {
    主题切换
    ============================================================ */
 
+/** 当前主题：只看 html[data-theme] —— CSS 配色也只认它。 */
 function currentScheme() {
-  return document.querySelector('meta[name="color-scheme"]')?.content ?? 'light dark';
+  const theme = document.documentElement.getAttribute('data-theme');
+  return theme === 'light' || theme === 'dark' ? theme : 'dark';
 }
 
 /**
- * 两态切换：系统 ↔ 与当前渲染相反。
- * 切回系统时**删除** localStorage 记录（不能把系统方案钉死）。
+ * 两态切换：dark ↔ light。
+ * systemPrefersDark 只在还没落过偏好时用来定起点（首次进入按系统方案走）。
  */
 export function nextScheme(current, systemPrefersDark) {
-  const rendered = current === 'light dark' ? (systemPrefersDark ? 'dark' : 'light') : current;
+  const rendered =
+    current === 'light' || current === 'dark' ? current : systemPrefersDark ? 'dark' : 'light';
   if (rendered === 'dark') return 'light';
   return 'dark';
 }
 
 function applyScheme(scheme) {
+  const theme = scheme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+  // meta 只服务于原生控件（滚动条、表单），与 data-theme 保持一致
   const meta = document.querySelector('meta[name="color-scheme"]');
-  if (!meta) return;
-  meta.content = scheme;
+  if (meta) meta.content = theme;
   try {
-    if (scheme === 'light' || scheme === 'dark') localStorage.setItem(STORAGE_KEY, scheme);
-    else localStorage.removeItem(STORAGE_KEY);
+    localStorage.setItem(STORAGE_KEY, theme);
   } catch {
     /* 隐私模式下忽略 */
   }
@@ -1094,7 +1098,9 @@ function bootstrap() {
     const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
     const scheme = nextScheme(currentScheme(), systemDark);
     applyScheme(scheme);
-    announce(scheme === 'light dark' ? '已跟随系统主题' : `已切换到${scheme === 'dark' ? '深色' : '浅色'}主题`);
+    announce(scheme === 'dark' ? '已切换到深色主题' : '已切换到浅色主题');
+    // 图表的坐标轴/网格颜色是渲染时从 CSS 变量取的，主题换了得重画一次
+    if (view) renderCharts(view);
   });
 
   bindTooltip('chart-intl', 'chart-intl-cursor', 'chart-intl-tooltip', viewRef, announce);
