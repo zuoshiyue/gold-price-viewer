@@ -298,3 +298,32 @@ test('tooltip：日期早于序列起点则不返回该行', () => {
   assert.deepEqual(buildTooltipRows(undefined, '2026-11-27'), []);
 });
 
+
+test('摘要卡：主流品牌区间同时给出最低/最高价对应的品牌名', () => {
+  const snapshot = makeSnapshot();
+  snapshot.series['brand.lfx'] = {
+    label: '老凤祥', group: 'brand', scope: 'retail', field: '足金价格', unit: '元/克',
+    dates: ['2026-11-27', '2026-11-30'],
+    values: [1088.0, 1095.0],
+  };
+  snapshot.current['brand.lfx'] = {
+    price: 1095, prevClose: 1088, change: 7, changePercent: 0.006434,
+    asOf: '2026-11-30', inProgress: true, nightSession: false,
+  };
+  const view = deriveView(snapshot, STATE);
+  assert.equal(view.cards.brandRange.count, 2);
+  assert.equal(view.cards.brandRange.min, 1095);
+  assert.equal(view.cards.brandRange.max, 1103);
+  assert.equal(view.cards.brandRange.minLabel, '老凤祥');
+  assert.equal(view.cards.brandRange.maxLabel, '周大福');
+});
+
+test('快照过期判定看 checkedAt：数据旧但刚校验过不算过期', () => {
+  const snapshot = makeSnapshot();
+  snapshot.meta.generatedAt = '2026-11-10T15:20:11+08:00';
+  snapshot.meta.checkedAt = '2026-11-30T15:20:11+08:00';
+  const fresh = deriveView(snapshot, STATE, new Date('2026-11-30T16:00:00+08:00'));
+  assert.equal(fresh.fetchStale, false);
+  const stale = deriveView(snapshot, STATE, new Date('2026-12-01T16:00:00+08:00'));
+  assert.equal(stale.fetchStale, true);
+});

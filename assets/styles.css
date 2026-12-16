@@ -1163,6 +1163,13 @@ fieldset legend {
   }
 }
 
+/* 更窄的屏幕：顶栏收起「服务总台」文字链接（页脚仍保留入口），避免顶栏溢出 */
+@media (max-width: 480px) {
+  .topbar-actions .ghost-btn {
+    display: none;
+  }
+}
+
 /* ============================================================
    图表
    ============================================================ */
@@ -1899,6 +1906,12 @@ fieldset legend {
   .icon-btn--wide {
     padding: 0 10px;
     font-size: 12px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+
+  .topbar-actions .icon-btn {
+    flex: 0 0 auto;
   }
 
   .sectionnav {

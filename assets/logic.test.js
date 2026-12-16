@@ -277,3 +277,28 @@ test('describeFreshness 把实时部分与快照部分分开说', () => {
   assert.equal(stale.state, 'stale');
 });
 
+
+test('describeFreshness: 过期判定看 checkedAt 而不是 generatedAt', () => {
+  const now = Date.parse('2026-12-14T02:00:00Z');
+  const result = describeFreshness({
+    snapshotAt: '2026-12-10T01:00:00Z',
+    checkedAt: '2026-12-14T01:30:00Z',
+    now,
+  });
+  assert.equal(result.state, 'ok');
+  assert.match(result.text, /抓取于/);
+  assert.match(result.text, /校验于/);
+  assert.match(result.text, /30 分钟前/);
+});
+
+test('describeFreshness: 实时价存在但校验已过期仍判 stale', () => {
+  const now = Date.parse('2026-12-14T02:00:00Z');
+  const result = describeFreshness({
+    snapshotAt: '2026-12-10T01:00:00Z',
+    checkedAt: '2026-12-13T10:00:00Z',
+    liveAt: '2026-12-14T01:58:00Z',
+    now,
+  });
+  assert.equal(result.state, 'stale');
+  assert.match(result.text, /国际现货实时/);
+});

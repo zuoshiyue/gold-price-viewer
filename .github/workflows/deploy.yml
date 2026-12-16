@@ -30,14 +30,21 @@ jobs:
         with:
           node-version: '20'
       - name: Fetch gold prices
-        run: node scripts/fetch-gold-prices.mjs
+        # 上游偶发 405 / 截断：抓取失败时再试两轮；仍失败才让整轮失败（脚本不会写坏旧快照）
+        run: |
+          for attempt in 1 2 3; do
+            if node scripts/fetch-gold-prices.mjs; then exit 0; fi
+            echo "第 ${attempt} 次抓取失败，20 秒后重试…"
+            sleep 20
+          done
+          exit 1
       - name: Commit & push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data
-          # 无条件提交：meta.generatedAt 每轮都会刷新，
-          # 否则周末与节假日价格不变时不提交，页面会误报「数据可能滞后」。
+          # 脚本在数据没变时不会改文件（心跳每 3 小时才刷一次 checkedAt），
+          # 所以这里大多数轮次会跳过提交，只有内容真的变化才提交。
           if git diff --cached --quiet; then
             echo "no data change, skip commit"
           else

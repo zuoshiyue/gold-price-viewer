@@ -184,3 +184,60 @@ export function computePremium(brandSeries, baselineSeries) {
   }
   return { premium: brandPrice - baseline.close, baselineDate: baseline.date };
 }
+
+/**
+ * 数据没变时的最长静默期（小时）：到点才刷一次 checkedAt，避免每轮都提交只改时间戳的 commit。
+ * 与油价看板同一语义：generatedAt = 内容更新时刻，checkedAt = 最近一次成功校验上游的时刻。
+ */
+export const HEARTBEAT_HOURS = 3;
+
+/**
+ * 快照内容指纹：忽略 generatedAt / checkedAt 以及 current.* 里 CI 留下的 live 报价
+ *（live 每轮都变，但页面会用浏览器实时值覆盖它，不属于"数据内容更新"）。
+ */
+export function contentFingerprint(snapshot) {
+  if (!snapshot) return '';
+  const current = {};
+  for (const [id, cur] of Object.entries(snapshot.current ?? {})) {
+    const { live, ...rest } = cur ?? {};
+    void live;
+    current[id] = rest;
+  }
+  return JSON.stringify({
+    schemaVersion: snapshot.meta?.schemaVersion ?? null,
+    latestDataDate: snapshot.meta?.latestDataDate ?? null,
+    sources: snapshot.meta?.sources ?? null,
+    notes: snapshot.meta?.notes ?? null,
+    staleSeries: snapshot.meta?.staleSeries ?? null,
+    series: snapshot.series ?? null,
+    current,
+  });
+}
+
+/**
+ * 内容变了 → 刷新 generatedAt / checkedAt 并落盘；
+ * 内容没变 → 保留 generatedAt，只在距离上次校验超过 heartbeatHours（或缺失）时刷 checkedAt；
+ * 没有既有快照或版本不符 → 当作有变化。
+ */
+export function stabilizeSnapshot(existing, fresh, { nowIso, heartbeatHours = HEARTBEAT_HOURS } = {}) {
+  if (!existing || existing?.meta?.schemaVersion !== fresh?.meta?.schemaVersion) {
+    return { snapshot: fresh, changed: true, wrote: true };
+  }
+  if (contentFingerprint(existing) !== contentFingerprint(fresh)) {
+    return { snapshot: fresh, changed: true, wrote: true };
+  }
+  const nowMs = Date.parse(nowIso);
+  const prevCheckedMs = Date.parse(existing.meta?.checkedAt ?? '');
+  const heartbeatDue = !Number.isFinite(prevCheckedMs)
+    || !Number.isFinite(nowMs)
+    || nowMs - prevCheckedMs >= heartbeatHours * 3600000;
+  const next = {
+    ...fresh,
+    meta: {
+      ...fresh.meta,
+      generatedAt: existing.meta?.generatedAt ?? nowIso,
+      checkedAt: heartbeatDue ? nowIso : (existing.meta?.checkedAt ?? nowIso),
+    },
+  };
+  return { snapshot: next, changed: false, wrote: heartbeatDue };
+}

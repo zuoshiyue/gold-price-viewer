@@ -285,23 +285,31 @@ export function ageText(value, now = Date.now()) {
  * 数据新鲜度说明：国际现货走腾讯行情可实时补齐，其余（上金所 / 金店零售 / 日K）
  * 只能靠 CI 快照 —— 分开标注，别让人误以为整站数据都旧了。
  *
- * @param {{snapshotAt?: string, liveAt?: string|null, now?: number}} input
+ * generatedAt 是数据内容真正更新的时刻，checkedAt 是最近一次成功校验上游的时刻；
+ * 过期判定看 checkedAt —— 只要 CI 还在按时校验，快照就不算陈旧。
+ *
+ * @param {{snapshotAt?: string, checkedAt?: string|null, liveAt?: string|null, now?: number}} input
  * @returns {{text: string, state: 'ok'|'stale'|'live'}}
  */
-export function describeFreshness({ snapshotAt, liveAt = null, now = new Date() } = {}) {
+export function describeFreshness({ snapshotAt, checkedAt = null, liveAt = null, now = new Date() } = {}) {
   const nowDate = now instanceof Date ? now : new Date(now);
   const nowMs = nowDate.getTime();
   const snapStamp = formatBeijingStamp(snapshotAt);
-  const age = ageText(snapshotAt, nowMs);
+  const checkSource = checkedAt ?? snapshotAt;
+  const age = ageText(checkSource, nowMs);
+  const stale = isStale(checkSource, nowDate, STALE_HOURS);
+  const checkNote = checkedAt && checkedAt !== snapshotAt
+    ? ' · 校验于 ' + formatBeijingStamp(checkedAt)
+    : '';
   if (liveAt) {
     return {
-      text: '国际现货实时 ' + formatBeijingStamp(liveAt) + ' · 其余快照 ' + snapStamp + (age ? '（' + age + '）' : ''),
+      text: '国际现货实时 ' + formatBeijingStamp(liveAt) + ' · 其余快照 ' + snapStamp + checkNote + (age ? '（' + age + '）' : ''),
       // 快照本身也过期时不给绿字：实时部分准，但其余部分该提醒还是提醒
-      state: isStale(snapshotAt, nowDate, STALE_HOURS) ? 'stale' : 'live',
+      state: stale ? 'stale' : 'live',
     };
   }
   return {
-    text: '抓取于 ' + snapStamp + (age ? '（' + age + '）' : ''),
-    state: isStale(snapshotAt, nowDate, STALE_HOURS) ? 'stale' : 'ok',
+    text: '抓取于 ' + snapStamp + checkNote + (age ? '（' + age + '）' : ''),
+    state: stale ? 'stale' : 'ok',
   };
 }

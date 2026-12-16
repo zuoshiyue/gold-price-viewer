@@ -8,6 +8,9 @@ import {
   buildCurrent,
   pickBaseline,
   computePremium,
+  contentFingerprint,
+  stabilizeSnapshot,
+  HEARTBEAT_HOURS,
 } from './transform.mjs';
 
 const bar = (day, close, extra = {}) => ({ day, open: close, high: close, low: close, close, ...extra });
@@ -204,4 +207,73 @@ test('溢价：基准缺失时返回 null 而不是 0', () => {
   );
   assert.equal(out.premium, null);
   assert.equal(out.baselineDate, null);
+});
+
+function fakeSnapshot(generatedAt, { checkedAt = generatedAt, price = 100, liveTime = '10:00:00' } = {}) {
+  return {
+    meta: {
+      generatedAt,
+      checkedAt,
+      latestDataDate: '2026-11-30',
+      schemaVersion: 4,
+      sources: [{ name: 's', url: 'https://example.test' }],
+      notes: { priceBasis: 'x' },
+      staleSeries: [],
+    },
+    series: {
+      'cn.au9999': { label: 'Au9999', group: 'cn', scope: null, field: '黄金9999', unit: '元/克', dates: ['2026-11-30'], values: [price] },
+    },
+    current: {
+      'cn.au9999': {
+        price, prevClose: 99, change: price - 99, changePercent: 0.01,
+        asOf: '2026-11-30', inProgress: true, nightSession: false,
+        live: { price, time: liveTime, source: 'tencent:hf_XAU' },
+      },
+    },
+  };
+}
+
+test('contentFingerprint: 忽略时间戳与 current.live 报价', () => {
+  const a = fakeSnapshot('2026-11-30T15:00:00+08:00', { liveTime: '10:00:00' });
+  const b = fakeSnapshot('2026-11-30T16:00:00+08:00', { liveTime: '11:00:00' });
+  assert.equal(contentFingerprint(a), contentFingerprint(b));
+  const c = fakeSnapshot('2026-11-30T16:00:00+08:00', { price: 101 });
+  assert.notEqual(contentFingerprint(a), contentFingerprint(c));
+});
+
+test('stabilizeSnapshot: 数据没变且心跳未到时不写盘，保留 generatedAt/checkedAt', () => {
+  const existing = fakeSnapshot('2026-11-30T15:00:00+08:00');
+  const fresh = fakeSnapshot('2026-11-30T15:30:00+08:00');
+  const decided = stabilizeSnapshot(existing, fresh, { nowIso: '2026-11-30T15:30:00+08:00' });
+  assert.equal(decided.changed, false);
+  assert.equal(decided.wrote, false);
+  assert.equal(decided.snapshot.meta.generatedAt, '2026-11-30T15:00:00+08:00');
+  assert.equal(decided.snapshot.meta.checkedAt, '2026-11-30T15:00:00+08:00');
+});
+
+test('stabilizeSnapshot: 心跳到点只刷 checkedAt，generatedAt 不变', () => {
+  const existing = fakeSnapshot('2026-11-30T15:00:00+08:00');
+  const later = '2026-11-30T18:30:00+08:00';
+  const decided = stabilizeSnapshot(existing, fakeSnapshot(later), { nowIso: later, heartbeatHours: HEARTBEAT_HOURS });
+  assert.equal(decided.changed, false);
+  assert.equal(decided.wrote, true);
+  assert.equal(decided.snapshot.meta.generatedAt, '2026-11-30T15:00:00+08:00');
+  assert.equal(decided.snapshot.meta.checkedAt, later);
+});
+
+test('stabilizeSnapshot: 价格变化时刷新 generatedAt 并写盘', () => {
+  const existing = fakeSnapshot('2026-11-30T15:00:00+08:00');
+  const later = '2026-11-30T15:30:00+08:00';
+  const decided = stabilizeSnapshot(existing, fakeSnapshot(later, { price: 101 }), { nowIso: later });
+  assert.equal(decided.changed, true);
+  assert.equal(decided.wrote, true);
+  assert.equal(decided.snapshot.meta.generatedAt, later);
+});
+
+test('stabilizeSnapshot: 无既有快照或缺少 checkedAt 时首次必须写盘', () => {
+  const fresh = fakeSnapshot('2026-11-30T15:00:00+08:00');
+  assert.equal(stabilizeSnapshot(null, fresh, { nowIso: fresh.meta.generatedAt }).wrote, true);
+  const legacy = fakeSnapshot('2026-11-30T15:00:00+08:00');
+  delete legacy.meta.checkedAt;
+  assert.equal(stabilizeSnapshot(legacy, fresh, { nowIso: fresh.meta.generatedAt }).wrote, true);
 });

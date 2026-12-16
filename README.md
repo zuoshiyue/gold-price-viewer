@@ -1,6 +1,6 @@
 # 金价看板 · Gold Price Viewer
 
-> 国际金价、上金所 Au99.99 与 34 家金店渠道金价的静态看板，含溢价对比与走势图。GitHub Actions 常驻调度每 15 分钟抓取快照，GitHub Pages 托管页面。
+> 国际金价、上金所 Au99.99 与 34 家金店渠道金价的静态看板，含溢价对比与走势图。GitHub Actions 常驻调度自动校验快照（内容有变化才写入），GitHub Pages 托管页面。
 
 🔗 在线站点：<https://zuoshiyue.github.io/gold-price-viewer/> · 源码：<https://github.com/zuoshiyue/gold-price-viewer>
 
@@ -21,7 +21,9 @@
 - 时间区间切换 + 可折叠「序列与渠道」面板 + 两张单轴图，图例即开关
 - 34 个品牌收进折叠面板搜索；每张图上方给出区间涨跌 / 最高 / 最低 / 数据点数
 - 渠道对比：搜索 + 口径筛选 + 组内排序，现价 / 涨跌 / 溢价列等宽右对齐，溢价带数据条
-- 顶栏吸顶，区块导航随滚动高亮；筛选状态写进 URL hash，可直接分享
+- 顶栏吸顶，区块导航随滚动高亮；筛选状态写进 URL hash，可直接分享，顶栏「复制链接」一键复制当前视图 URL
+- 摘要卡「主流品牌价区间」同时标注最低 / 最高价对应的品牌名
+- 部分序列沿用旧快照时元信息栏提示「N 条序列沿用旧快照」；快照过期判定改看最近一次成功校验时间（`checkedAt`）
 
 ## 🧩 页面结构与交互
 
@@ -72,7 +74,9 @@ python3 -m http.server 4173                    # 或任意静态服务器（ES M
 
 - **首次**：仓库 Settings → Pages → Build and deployment → Source 选 **GitHub Actions** → Save。这一步**不能**由工作流自动完成 —— Actions 的 `GITHUB_TOKEN` 无权创建 Pages 站点（`configure-pages` 的 `enablement: true` 会报 `Resource not accessible by integration`）。
 - **之后**：push 到 `main` 自动触发「Update Data & Deploy」：抓数据 → 提交快照 → 部署 Pages。
-- **常驻调度**：`.github/workflows/keepalive.yml` 每 15 分钟用 `workflow_dispatch` 触发一次上面的工作流；它在运行期间接力唤醒自己（单次最长 5.5 小时、连续维持 20 小时），`schedule`（cron `7 */5 * * *`）只负责重新点着这条链路。
+- **常驻调度**：`.github/workflows/keepalive.yml` 约每 30 分钟用 `workflow_dispatch` 触发一次上面的工作流；它在运行期间接力唤醒自己（单次最长 5.5 小时、连续维持 20 小时），`schedule`（cron `7 */5 * * *`）只负责重新点着这条链路。
+- **按内容判定写入**：抓取结果与仓库快照做内容指纹比对（忽略实时报价与时间戳），内容未变时只更新 `meta.checkedAt` 心跳、不改变 `generatedAt`，避免每个抓取周期都产生噪音 commit；页面过期判定以 `checkedAt` 为准。
+- **抓取重试**：`deploy.yml` 的抓取步骤失败会自动重试（最多 3 次、间隔 20 秒）。
 
 ## 🛠 已知限制
 

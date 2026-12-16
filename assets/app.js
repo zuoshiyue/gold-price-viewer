@@ -19,16 +19,16 @@ import {
   formatStamp,
   beijingDate,
   describeFreshness,
-} from './logic.js?v=20261215.1';
-import { renderChart, SERIES_COLORS, SERIES_DASH } from './chart.js?v=20261215.1';
-import { SERIES, SERIES_BY_ID, SUMMARY_CARD_IDS, BASELINE_ID } from '../scripts/lib/series.mjs?v=20261215.1';
-import { pickBaseline } from '../scripts/lib/transform.mjs?v=20261215.1';
+} from './logic.js?v=20261216.1';
+import { renderChart, SERIES_COLORS, SERIES_DASH } from './chart.js?v=20261216.1';
+import { SERIES, SERIES_BY_ID, SUMMARY_CARD_IDS, BASELINE_ID } from '../scripts/lib/series.mjs?v=20261216.1';
+import { pickBaseline } from '../scripts/lib/transform.mjs?v=20261216.1';
 import {
   defaultState,
   selectTableRows,
   parseHashState,
   serializeHashState,
-} from './view-state.js?v=20261215.1';
+} from './view-state.js?v=20261216.1';
 
 const SNAPSHOT_URL = './data/gold-prices.json';
 const TENCENT_URL = 'https://qt.gtimg.cn/q=hf_XAU,hf_GC';
@@ -177,6 +177,12 @@ export function deriveView(snapshot, state, now = new Date()) {
     brandRange: {
       min: summaryRows.length ? Math.min(...summaryRows.map((row) => row.price)) : null,
       max: summaryRows.length ? Math.max(...summaryRows.map((row) => row.price)) : null,
+      minLabel: summaryRows.length
+        ? summaryRows.reduce((a, b) => (b.price < a.price ? b : a), summaryRows[0]).label
+        : null,
+      maxLabel: summaryRows.length
+        ? summaryRows.reduce((a, b) => (b.price > a.price ? b : a), summaryRows[0]).label
+        : null,
       medianPremium: premiums.length ? premiums[Math.floor(premiums.length / 2)] : null,
       baselineDate: summaryRows.find((row) => row.baselineDate)?.baselineDate ?? null,
       count: summaryRows.length,
@@ -190,7 +196,7 @@ export function deriveView(snapshot, state, now = new Date()) {
     charts: { intl, domestic },
     stale: snapshot?.meta?.staleSeries ?? [],
     dataStale: isDataStale(anchorDate, now),
-    fetchStale: isStale(snapshot?.meta?.generatedAt, now),
+    fetchStale: isStale(snapshot?.meta?.checkedAt ?? snapshot?.meta?.generatedAt, now),
   };
 }
 
@@ -374,6 +380,13 @@ function renderCards(view) {
       : `${compactPrice(range.min)}–${compactPrice(range.max)}`,
   );
   const brandMeta = [];
+  if (range.minLabel) {
+    brandMeta.push(
+      range.maxLabel && range.maxLabel !== range.minLabel
+        ? `${range.minLabel} – ${range.maxLabel}`
+        : range.minLabel,
+    );
+  }
   if (Number.isFinite(range.medianPremium)) {
     brandMeta.push(`中位溢价 ${formatPrice(range.medianPremium)} 元/克`);
   }
@@ -880,10 +893,12 @@ function bootstrap() {
     if (!snapshot) return;
     const freshness = describeFreshness({
       snapshotAt: snapshot.meta?.generatedAt,
+      checkedAt: snapshot.meta?.checkedAt ?? null,
       liveAt,
       now: Date.now(),
     });
-    $('meta-fetched').textContent = freshness.text;
+    const staleNote = view?.stale?.length ? ` · ${view.stale.length} 条序列沿用旧快照` : '';
+    $('meta-fetched').textContent = freshness.text + staleNote;
     const metaBar = $('meta-bar');
     if (!metaBar) return;
     if (liveAt) {
@@ -1091,6 +1106,14 @@ function bootstrap() {
   $('refresh-btn').addEventListener('click', () => {
     announce('正在刷新…');
     refreshLive();
+  });
+  $('copy-link-btn')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      announce('已复制当前视图链接');
+    } catch {
+      announce('复制失败，请手动复制地址栏链接');
+    }
   });
 
   // —— 主题切换 ——

@@ -24,7 +24,7 @@ import { gzipSync } from 'node:zlib';
 
 import { SERIES, SERIES_BY_ID, BASELINE_ID } from './lib/series.mjs';
 import { fetchKDataList, fetchRealTimeNamed, fetchTencentLive } from './lib/upstream.mjs';
-import { cleanBars, recomputeChanges, mergeUnion, buildCurrent } from './lib/transform.mjs';
+import { cleanBars, recomputeChanges, mergeUnion, buildCurrent, stabilizeSnapshot } from './lib/transform.mjs';
 import { verifySeries, verifyFieldName, verifyUnit } from './lib/verify.mjs';
 
 const DEFAULT_OUT = 'data/gold-prices.json';
@@ -246,9 +246,11 @@ export async function run({ out = DEFAULT_OUT, dryRun = false, now = new Date() 
 
   let limit = SNAPSHOT_LIMIT;
   let built = build(limit);
+  const stamp = beijingIso(now);
   let payload = {
     meta: {
-      generatedAt: beijingIso(now),
+      generatedAt: stamp,
+      checkedAt: stamp,
       latestDataDate: built.latestDataDate,
       schemaVersion: 4,
       sources: [
@@ -285,13 +287,20 @@ export async function run({ out = DEFAULT_OUT, dryRun = false, now = new Date() 
     throw new Error(`快照体积超预算：原始 ${rawBytes}B / gzip ${gzBytes}B`);
   }
 
-  // —— 8. 输出 ——
+  // —— 8. 时间戳语义：数据没变时不写盘，只在心跳到点时刷 checkedAt ——
+  const decided = stabilizeSnapshot(existing, payload, { nowIso: stamp });
+  const persisted = decided.snapshot;
+  text = JSON.stringify(persisted);
+
+  // —— 9. 输出 ——
   const summary = {
-    序列数: Object.keys(payload.series).length,
-    日期范围: `${payload.meta.latestDataDate} 起，每条序列 ≤ ${limit} 个日期`,
+    序列数: Object.keys(persisted.series).length,
+    日期范围: `${persisted.meta.latestDataDate} 起，每条序列 ≤ ${limit} 个日期`,
     体积: `原始 ${(rawBytes / 1024).toFixed(0)}KB / gzip ${(gzBytes / 1024).toFixed(0)}KB`,
     陈旧序列: staleSeries.length ? staleSeries.join(', ') : '无',
     警告数: warnings.length,
+    内容变化: decided.changed ? '是' : '否',
+    写入: decided.wrote ? '是' : '否（数据未变，未到心跳）',
   };
   console.log(summary);
   if (warnings.length) {
@@ -301,15 +310,19 @@ export async function run({ out = DEFAULT_OUT, dryRun = false, now = new Date() 
 
   if (dryRun) {
     console.log('--dry-run：未写文件');
-    return payload;
+    return persisted;
   }
 
-  mkdirSync(dirname(outPath), { recursive: true });
-  const tmp = `${outPath}.tmp`;
-  writeFileSync(tmp, text, 'utf8');
-  renameSync(tmp, outPath);
-  console.log(`已写入 ${outPath}`);
-  return payload;
+  if (decided.wrote) {
+    mkdirSync(dirname(outPath), { recursive: true });
+    const tmp = `${outPath}.tmp`;
+    writeFileSync(tmp, text, 'utf8');
+    renameSync(tmp, outPath);
+    console.log(`已写入 ${outPath}`);
+  } else {
+    console.log('数据未变化且未到心跳时间，跳过写入');
+  }
+  return persisted;
 }
 
 const invokedDirectly = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
